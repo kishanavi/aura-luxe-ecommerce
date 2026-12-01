@@ -1,12 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const Product = require('../models/Product'); // உங்களது Product Model path சரியாக உள்ளதா எனச் சரிபார்க்கவும்
+const Product = require('../models/Product'); // Product Model path சரியாக உள்ளதா எனச் சரிபார்க்கவும்
 
 // 1. ADD NEW PRODUCT (POST)
 // URL: http://localhost:5000/api/products/add
 router.post('/add', async (req, res) => {
   try {
     const newProduct = new Product(req.body);
+    if (Array.isArray(newProduct.colors)) {
+      newProduct.markModified('colors');
+    }
     const savedProduct = await newProduct.save();
     res.status(201).json({
       success: true,
@@ -14,6 +17,7 @@ router.post('/add', async (req, res) => {
       product: savedProduct
     });
   } catch (err) {
+    console.error('POST /api/products/add error:', err);
     res.status(500).json({
       success: false,
       message: 'Failed to add product',
@@ -26,10 +30,10 @@ router.post('/add', async (req, res) => {
 // URL: http://localhost:5000/api/products/get
 router.get('/get', async (req, res) => {
   try {
-    // புதிய ப்ராடக்ட்டுகள் முதலில் வரும்படி sort செய்யப்பட்டுள்ளது
     const products = await Product.find().sort({ createdAt: -1 });
     res.status(200).json(products);
   } catch (err) {
+    console.error('GET /api/products/get error:', err);
     res.status(500).json({
       success: false,
       message: 'Failed to fetch products',
@@ -38,19 +42,22 @@ router.get('/get', async (req, res) => {
   }
 });
 
-// 3. UPDATE EXISTING PRODUCT (PUT) - Edit செய்வதற்கும் Stock குறைப்பதற்கும்
+// 3. UPDATE EXISTING PRODUCT (PUT)
 // URL: http://localhost:5000/api/products/update/:id
 router.put('/update/:id', async (req, res) => {
   try {
-    const updatedProduct = await Product.findByIdAndUpdate(
-      req.params.id,
-      { $set: req.body },
-      { new: true } // அப்டேட் ஆன புதிய டேட்டாவைத் திரும்பப் பெற
-    );
+    const product = await Product.findById(req.params.id);
 
-    if (!updatedProduct) {
+    if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
+
+    product.set(req.body);
+    if (Array.isArray(product.colors)) {
+      product.markModified('colors');
+    }
+
+    const updatedProduct = await product.save();
 
     res.status(200).json({
       success: true,
@@ -58,6 +65,7 @@ router.put('/update/:id', async (req, res) => {
       product: updatedProduct
     });
   } catch (err) {
+    console.error('PUT /api/products/update/:id error:', err);
     res.status(500).json({
       success: false,
       message: 'Failed to update product',
@@ -81,6 +89,7 @@ router.delete('/delete/:id', async (req, res) => {
       message: 'Product deleted successfully!'
     });
   } catch (err) {
+    console.error('DELETE /api/products/delete/:id error:', err);
     res.status(500).json({
       success: false,
       message: 'Failed to delete product',

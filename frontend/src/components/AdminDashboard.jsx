@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminProducts from './AdminProducts';
+import AdminCouponsDelivery from './AdminCouponsDelivery';
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('add-product'); // 'add-product' | 'products'
+  const [activeTab, setActiveTab] = useState('add-product'); // 'add-product' | 'products' | 'coupons-delivery'
   const [editingProductData, setEditingProductData] = useState(null);
 
   useEffect(() => {
@@ -31,11 +32,23 @@ export default function AdminDashboard() {
     setIsMobileMenuOpen(false);
   };
 
+  const handleSelectCouponsDelivery = () => {
+    setActiveTab('coupons-delivery');
+    setIsMobileMenuOpen(false);
+  };
+
   const handleEditFromCatalog = (product) => {
     setEditingProductData(product);
     setActiveTab('add-product');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const headerTitle =
+    activeTab === 'add-product'
+      ? 'Add New Product'
+      : activeTab === 'products'
+      ? 'Products Catalog'
+      : 'Coupons & Delivery Settings';
 
   return (
     <div className="admin-layout">
@@ -194,12 +207,30 @@ export default function AdminDashboard() {
 
       {/* ================= SIDEBAR / MOBILE MENU DRAWER ================= */}
       <aside className={`admin-sidebar ${isMobileMenuOpen ? 'open' : ''}`}>
-        <div style={{ padding: '0 24px', marginBottom: '28px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div
+          style={{
+            padding: '0 24px',
+            marginBottom: '28px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+          }}
+        >
           <div>
-            <h2 style={{ fontSize: '20px', fontWeight: '800', letterSpacing: '1px', margin: 0, textTransform: 'uppercase' }}>
+            <h2
+              style={{
+                fontSize: '20px',
+                fontWeight: '800',
+                letterSpacing: '1px',
+                margin: 0,
+                textTransform: 'uppercase',
+              }}
+            >
               Aura Luxe Admin
             </h2>
-            <p style={{ fontSize: '11px', color: '#AAAAAA', margin: '4px 0 0 0' }}>Management Portal</p>
+            <p style={{ fontSize: '11px', color: '#AAAAAA', margin: '4px 0 0 0' }}>
+              Management Portal
+            </p>
           </div>
         </div>
 
@@ -218,6 +249,14 @@ export default function AdminDashboard() {
           >
             <span>📋</span>
             <span>Products</span>
+          </div>
+
+          <div
+            onClick={handleSelectCouponsDelivery}
+            className={`nav-item ${activeTab === 'coupons-delivery' ? 'active' : ''}`}
+          >
+            <span>🏷️</span>
+            <span>Coupons & Delivery</span>
           </div>
         </div>
 
@@ -256,7 +295,7 @@ export default function AdminDashboard() {
               {isMobileMenuOpen ? '✕' : '☰'}
             </button>
             <h1 style={{ fontSize: '18px', fontWeight: '700', color: '#111827', margin: 0 }}>
-              {activeTab === 'add-product' ? 'Add New Product' : 'Products Catalog'}
+              {headerTitle}
             </h1>
           </div>
 
@@ -267,7 +306,7 @@ export default function AdminDashboard() {
               color: '#4B5563',
               backgroundColor: '#F3F4F6',
               padding: '6px 12px',
-              borderRadius: '20px'
+              borderRadius: '20px',
             }}
           >
             Admin: admin@auraluxe.com
@@ -276,12 +315,16 @@ export default function AdminDashboard() {
 
         {/* Dashboard Dynamic Content */}
         <main className="admin-content">
-          <AdminProducts
-            activeTab={activeTab}
-            editingProductData={editingProductData}
-            onClearEditing={() => setEditingProductData(null)}
-            onEditProduct={handleEditFromCatalog}
-          />
+          {activeTab === 'coupons-delivery' ? (
+            <AdminCouponsDelivery />
+          ) : (
+            <AdminProducts
+              activeTab={activeTab}
+              editingProductData={editingProductData}
+              onClearEditing={() => setEditingProductData(null)}
+              onEditProduct={handleEditFromCatalog}
+            />
+          )}
         </main>
       </div>
     </div>

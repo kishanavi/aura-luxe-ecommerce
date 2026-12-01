@@ -47,24 +47,26 @@ export default function Login({ onLoginSuccess, onClose }) {
     if (!isValid) return;
 
     try {
+      const mode = isSignup ? 'signup' : 'login';
       const endpoint = isSignup ? '/auth/signup' : '/auth/login';
       const payload = isSignup ? { name, email, password } : { email, password };
       const res = await API.post(endpoint, payload);
 
       localStorage.setItem('token', res.data.token);
-      
-      // --- ADDED FIX: Signup/Login aanavudane name & email-ah direct-ah localStorage-la save panna ---
+
       const userName = isSignup ? name : (res.data.user?.name || name);
-      const userEmail = email;
-      
-      localStorage.setItem('user', JSON.stringify({
+      const userEmail = res.data.user?.email || email;
+      const userObj = {
         name: userName,
         email: userEmail,
-        ...(res.data.user || {})
-      }));
-      // ------------------------------------------------------------------------------------------------
+        ...(res.data.user || {}),
+      };
 
-      onLoginSuccess();
+      localStorage.setItem('user', JSON.stringify(userObj));
+
+      if (typeof onLoginSuccess === 'function') {
+        onLoginSuccess({ mode, user: userObj });
+      }
     } catch (err) {
       setGeneralError(err.response?.data?.message || 'Something went wrong!');
     }

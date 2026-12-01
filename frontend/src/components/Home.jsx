@@ -89,20 +89,7 @@ export default function Home() {
   return (
     <div style={{ width: '100%', overflowX: 'hidden', backgroundColor: '#FFFFFF', color: '#1E1E1E' }}>
       
-      {/* 1. ANNOUNCEMENT BAR */}
-      <div
-        style={{
-          backgroundColor: '#111111',
-          color: '#FFFFFF',
-          textAlign: 'center',
-          padding: '9px 16px',
-          fontSize: '12px',
-          fontWeight: '600',
-          letterSpacing: '0.5px',
-        }}
-      >
-        Local Delivery Free - Orders Over LKR 6,000
-      </div>
+    
 
       {/* 2. HERO SECTION (3 PHOTOS SLIDER WITH < AND > ARROWS) */}
       <section

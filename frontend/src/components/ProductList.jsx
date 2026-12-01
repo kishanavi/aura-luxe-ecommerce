@@ -1,10 +1,16 @@
 // components/ProductList.jsx
 import React, { useState, useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams, useLocation, Link } from 'react-router-dom';
 import ProductCard from './ProductCard';
 
-export default function ProductList({ category, products = [], sale }) {
+export default function ProductList({ category, products = [], sale, isSearchPage = false }) {
   const { subcategory } = useParams();
+  const location = useLocation();
+
+  const urlSearch = (() => {
+    const params = new URLSearchParams(location.search);
+    return (params.get('search') ?? params.get('q') ?? '').trim();
+  })();
 
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1280
@@ -12,17 +18,23 @@ export default function ProductList({ category, products = [], sale }) {
   const [sortBy, setSortBy] = useState('latest');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  // ஃபில்டர் பேனலுக்குள் தற்காலிகமாக செலக்ட் செய்பவை (Draft state - பேக்ரவுண்டை மாற்றாது)
+  const [searchQuery, setSearchQuery] = useState(urlSearch);
+
+  // Draft Filter states (Apply கொடுத்த பிறகுதான் பேஜில் மாறும்)
   const [draftMaxPrice, setDraftMaxPrice] = useState(25000);
   const [draftCategories, setDraftCategories] = useState([]);
   const [draftSubCategories, setDraftSubCategories] = useState([]);
+  const [draftSizes, setDraftSizes] = useState([]);
+  const [draftColors, setDraftColors] = useState([]);
   const [draftStatusFilters, setDraftStatusFilters] = useState([]);
 
-  // 'Apply' கொடுத்த பிறகு பேஜில் செயல்படும் உண்மையான ஃபில்டர்கள் (Applied state)
+  // Applied Filter states
   const minPrice = 0;
   const [appliedMaxPrice, setAppliedMaxPrice] = useState(25000);
   const [appliedCategories, setAppliedCategories] = useState([]);
   const [appliedSubCategories, setAppliedSubCategories] = useState([]);
+  const [appliedSizes, setAppliedSizes] = useState([]);
+  const [appliedColors, setAppliedColors] = useState([]);
   const [appliedStatusFilters, setAppliedStatusFilters] = useState([]);
 
   // 'grid4' = 4-column grid, 'sideBySide2' = 2-column 3:4 photo + right-side centered details
@@ -32,7 +44,7 @@ export default function ProductList({ category, products = [], sale }) {
     'MEN': ['Denims', 'Gym Wear', 'Hoodies', 'Shirts', 'Shorts', 'T-Shirts', 'Trousers'],
     'WOMEN': ['Crop Tops', 'Denims', 'Dress', 'Frocks', 'Skirts', 'Blouse', 'Body Suit'],
     'SLIPPERS': ['Men Slippers', 'Women Slippers'],
-    'ACCESSORIES': ['Belts', 'Caps', 'Perfumes', 'Hats', 'Wallets']
+    'ACCESSORIES': ['Belts', 'Caps', 'Perfumes', 'Hats', 'Wallets'],
   };
 
   useEffect(() => {
@@ -41,18 +53,25 @@ export default function ProductList({ category, products = [], sale }) {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Page/category மாறும்போது draft மற்றும் applied இரண்டையும் ரீசெட் செய்கிறது
+  useEffect(() => {
+    setSearchQuery(urlSearch);
+  }, [urlSearch]);
+
   useEffect(() => {
     setDraftMaxPrice(25000);
     setDraftCategories([]);
     setDraftSubCategories([]);
+    setDraftSizes([]);
+    setDraftColors([]);
     setDraftStatusFilters([]);
 
     setAppliedMaxPrice(25000);
     setAppliedCategories([]);
     setAppliedSubCategories([]);
+    setAppliedSizes([]);
+    setAppliedColors([]);
     setAppliedStatusFilters([]);
-  }, [category, subcategory, sale]);
+  }, [category, subcategory, sale, urlSearch]);
 
   const isMobile = windowWidth < 640;
   const isTablet = windowWidth >= 640 && windowWidth < 1024;
@@ -64,7 +83,7 @@ export default function ProductList({ category, products = [], sale }) {
     'Accessories': "Complete your look with our premium collection of accessories, designed to add the perfect touch of style to any outfit.",
     'Slippers': "Step into comfort with our durable and trendy slippers, crafted for your everyday ease and casual strolls.",
     'New Arrivals': "Check out our freshest drops and latest styles straight from the design floor. Be the first to wear our newest additions.",
-    'Sale': "Grab your favorite styles at unbeatable prices. Shop our exclusive sale collection before stocks run out!"
+    'Sale': "Grab your favorite styles at unbeatable prices. Shop our exclusive sale collection before stocks run out!",
   };
 
   const getProductTotalStock = (prod) => {
@@ -86,6 +105,48 @@ export default function ProductList({ category, products = [], sale }) {
     return Number(prod.stock ?? prod.quantity ?? 0) || 0;
   };
 
+  // ப்ராடக்ட்டில் குறிப்பிட்ட Size உள்ளதா எனப் பார்க்கும் helper
+  const productHasSize = (prod, targetSize) => {
+    const upperTarget = String(targetSize).toUpperCase();
+    if (Array.isArray(prod.colors) && prod.colors.length > 0) {
+      for (const col of prod.colors) {
+        if (col.sizes && !Array.isArray(col.sizes) && typeof col.sizes === 'object') {
+          const matchKey = Object.keys(col.sizes).find((k) => k.toUpperCase() === upperTarget);
+          if (matchKey && Number(col.sizes[matchKey]) > 0) return true;
+        } else if (Array.isArray(col.sizes)) {
+          const found = col.sizes.find(
+            (s) => String(s.size ?? s.label ?? s.name ?? '').toUpperCase() === upperTarget
+          );
+          if (found && Number(found.stock ?? found.quantity ?? found.qty ?? 1) > 0) return true;
+        }
+      }
+    }
+    if (Array.isArray(prod.sizes)) {
+      return prod.sizes.some((s) => String(s).toUpperCase() === upperTarget);
+    }
+    if (Array.isArray(prod.variants)) {
+      return prod.variants.some(
+        (v) => String(v.size ?? '').toUpperCase() === upperTarget && Number(v.stock ?? v.quantity ?? 1) > 0
+      );
+    }
+    return false;
+  };
+
+  // ப்ராடக்ட்டின் Color பெயர்களை எடுக்கும் helper
+  const getProductColorNames = (prod) => {
+    const names = [];
+    if (Array.isArray(prod.colors)) {
+      prod.colors.forEach((col) => {
+        const cName = typeof col === 'string' ? col : (col.colorName || col.name || col.color);
+        if (cName) names.push(String(cName).trim());
+      });
+    }
+    if (prod.color) {
+      names.push(String(prod.color).trim());
+    }
+    return names.filter(Boolean);
+  };
+
   const basePageProducts = products.filter((p) => {
     if (category === 'New Arrivals') return p.isNewArrival === true;
     if (sale) return p.isOnSale === true;
@@ -94,6 +155,40 @@ export default function ProductList({ category, products = [], sale }) {
     }
     return true;
   });
+
+  const availableSizes = (() => {
+    const baseSet = ['S', 'M', 'L', 'XL'];
+    const extra = new Set();
+    basePageProducts.forEach((p) => {
+      if (Array.isArray(p.colors)) {
+        p.colors.forEach((col) => {
+          if (col.sizes && !Array.isArray(col.sizes) && typeof col.sizes === 'object') {
+            Object.keys(col.sizes).forEach((k) => {
+              const upper = k.toUpperCase();
+              if (!baseSet.includes(upper)) extra.add(upper);
+            });
+          } else if (Array.isArray(col.sizes)) {
+            col.sizes.forEach((s) => {
+              const sz = String(s.size ?? s.label ?? s.name ?? '').toUpperCase();
+              if (sz && !baseSet.includes(sz)) extra.add(sz);
+            });
+          }
+        });
+      }
+    });
+    return [...baseSet, ...Array.from(extra)];
+  })();
+
+  const availableColors = (() => {
+    const map = new Map();
+    basePageProducts.forEach((p) => {
+      getProductColorNames(p).forEach((c) => {
+        const key = c.toLowerCase();
+        if (!map.has(key)) map.set(key, c);
+      });
+    });
+    return Array.from(map.values());
+  })();
 
   const availableFilterCategories = category && category !== 'New Arrivals'
     ? [category]
@@ -119,52 +214,70 @@ export default function ProductList({ category, products = [], sale }) {
     return combined;
   };
 
-  // ஃபில்டர் பேனலைத் திறக்கும்போது, தற்போது அப்ளை ஆகியிருக்கும் மதிப்புகளை draft-ல் ஏற்றுகிறது
   const handleOpenFilter = () => {
     setDraftMaxPrice(appliedMaxPrice);
     setDraftCategories([...appliedCategories]);
     setDraftSubCategories([...appliedSubCategories]);
+    setDraftSizes([...appliedSizes]);
+    setDraftColors([...appliedColors]);
     setDraftStatusFilters([...appliedStatusFilters]);
     setIsFilterOpen(true);
   };
 
   const toggleDraftCategory = (cat) => {
-    setDraftCategories(prev =>
-      prev.includes(cat) ? prev.filter(item => item !== cat) : [...prev, cat]
+    setDraftCategories((prev) =>
+      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
     );
   };
 
   const toggleDraftSubCategory = (subCat) => {
-    setDraftSubCategories(prev =>
-      prev.includes(subCat) ? prev.filter(item => item !== subCat) : [...prev, subCat]
+    setDraftSubCategories((prev) =>
+      prev.includes(subCat) ? prev.filter((item) => item !== subCat) : [...prev, subCat]
+    );
+  };
+
+  const toggleDraftSize = (sz) => {
+    setDraftSizes((prev) =>
+      prev.includes(sz) ? prev.filter((item) => item !== sz) : [...prev, sz]
+    );
+  };
+
+  const toggleDraftColor = (col) => {
+    setDraftColors((prev) =>
+      prev.includes(col) ? prev.filter((item) => item !== col) : [...prev, col]
     );
   };
 
   const toggleDraftStatus = (status) => {
-    setDraftStatusFilters(prev =>
-      prev.includes(status) ? prev.filter(item => item !== status) : [...prev, status]
+    setDraftStatusFilters((prev) =>
+      prev.includes(status) ? prev.filter((item) => item !== status) : [...prev, status]
     );
   };
 
-  // Apply பட்டனை அழுத்திய பிறகுதான் பேஜில் ஃபில்டர் ஆகும் + பேனல் மூடும்
   const handleApplyFilters = () => {
     setAppliedMaxPrice(draftMaxPrice);
     setAppliedCategories([...draftCategories]);
     setAppliedSubCategories([...draftSubCategories]);
+    setAppliedSizes([...draftSizes]);
+    setAppliedColors([...draftColors]);
     setAppliedStatusFilters([...draftStatusFilters]);
     setIsFilterOpen(false);
   };
 
-  // Reset கொடுத்தவுடன் எல்லாமே பழைய நார்மல் நிலைக்கு மாறி + பேனல் தானாக மூடிவிடும்
   const handleResetAndClose = () => {
+    setSearchQuery('');
     setDraftMaxPrice(25000);
     setDraftCategories([]);
     setDraftSubCategories([]);
+    setDraftSizes([]);
+    setDraftColors([]);
     setDraftStatusFilters([]);
 
     setAppliedMaxPrice(25000);
     setAppliedCategories([]);
     setAppliedSubCategories([]);
+    setAppliedSizes([]);
+    setAppliedColors([]);
     setAppliedStatusFilters([]);
     setSortBy('latest');
 
@@ -173,26 +286,55 @@ export default function ProductList({ category, products = [], sale }) {
 
   let filteredProducts = [...basePageProducts];
 
+  if (searchQuery.trim() !== '') {
+    const q = searchQuery.trim().toLowerCase();
+    filteredProducts = filteredProducts.filter((p) => {
+      const nameMatch = p.name && String(p.name).toLowerCase().includes(q);
+      const catMatch = p.category && String(p.category).toLowerCase().includes(q);
+      const subCatMatch = p.subCategory && String(p.subCategory).toLowerCase().includes(q);
+      const colorMatch = getProductColorNames(p).some((c) => c.toLowerCase().includes(q));
+      return nameMatch || catMatch || subCatMatch || colorMatch;
+    });
+  }
+
   if (subcategory) {
     filteredProducts = filteredProducts.filter(
-      p => p.subCategory && p.subCategory.toLowerCase().replace(/\s+/g, '-') === subcategory.toLowerCase().replace(/\s+/g, '-')
+      (p) =>
+        p.subCategory &&
+        p.subCategory.toLowerCase().replace(/\s+/g, '-') === subcategory.toLowerCase().replace(/\s+/g, '-')
     );
   }
 
   if (appliedCategories.length > 0 && !(category && category !== 'New Arrivals')) {
     filteredProducts = filteredProducts.filter(
-      p => p.category && appliedCategories.some(c => c.toLowerCase() === p.category.toLowerCase())
+      (p) =>
+        p.category && appliedCategories.some((c) => c.toLowerCase() === p.category.toLowerCase())
     );
   }
 
   if (appliedSubCategories.length > 0) {
     filteredProducts = filteredProducts.filter(
-      p => p.subCategory && appliedSubCategories.some(sc => sc.toLowerCase() === p.subCategory.toLowerCase())
+      (p) =>
+        p.subCategory &&
+        appliedSubCategories.some((sc) => sc.toLowerCase() === p.subCategory.toLowerCase())
     );
   }
 
+  if (appliedSizes.length > 0) {
+    filteredProducts = filteredProducts.filter((p) =>
+      appliedSizes.some((sz) => productHasSize(p, sz))
+    );
+  }
+
+  if (appliedColors.length > 0) {
+    filteredProducts = filteredProducts.filter((p) => {
+      const pColors = getProductColorNames(p).map((c) => c.toLowerCase());
+      return appliedColors.some((selectedCol) => pColors.includes(selectedCol.toLowerCase()));
+    });
+  }
+
   if (appliedStatusFilters.length > 0) {
-    filteredProducts = filteredProducts.filter(p => {
+    filteredProducts = filteredProducts.filter((p) => {
       const totalStock = getProductTotalStock(p);
       const isOut = totalStock === 0;
       if (appliedStatusFilters.includes('in-stock') && !isOut) return true;
@@ -201,7 +343,7 @@ export default function ProductList({ category, products = [], sale }) {
     });
   }
 
-  filteredProducts = filteredProducts.filter(p => {
+  filteredProducts = filteredProducts.filter((p) => {
     const activePrice = p.isOnSale && p.salePrice ? Number(p.salePrice) : Number(p.price);
     return activePrice >= minPrice && activePrice <= appliedMaxPrice;
   });
@@ -214,8 +356,19 @@ export default function ProductList({ category, products = [], sale }) {
     filteredProducts.reverse();
   }
 
-  const currentCategoryName = subcategory ? `${subcategory}` : category || (sale ? 'Sale' : 'Collection');
-  const descriptionText = categoryDescriptions[category] || "Discover our exclusive collection crafted with premium quality and modern styles.";
+  const currentCategoryName = isSearchPage
+    ? searchQuery
+      ? `Search results: "${searchQuery}"`
+      : 'Search Results'
+    : subcategory
+    ? `${subcategory}`
+    : category || (sale ? 'Sale' : 'Collection');
+
+  const descriptionText = isSearchPage
+    ? searchQuery
+      ? `Showing matching products for "${searchQuery}". Use the Filter drawer to narrow down further.`
+      : 'Search for Men, Women, Slippers, Accessories, or sub-categories like Shirts, Crop Tops, Dress, Denims.'
+    : categoryDescriptions[category] || "Discover our exclusive collection crafted with premium quality and modern styles.";
 
   const getGridTemplateColumns = () => {
     if (viewMode === 'sideBySide2') {
@@ -231,7 +384,7 @@ export default function ProductList({ category, products = [], sale }) {
       
       {/* தலைப்பு மற்றும் விளக்கம் */}
       <div style={{ textAlign: 'center', marginBottom: isMobile ? '22px' : '35px', maxWidth: '900px', marginLeft: 'auto', marginRight: 'auto' }}>
-        <h1 style={{ fontSize: isMobile ? '24px' : '32px', fontWeight: '700', color: '#1E1E1E', marginBottom: '12px', textTransform: 'capitalize', letterSpacing: '-0.5px' }}>
+        <h1 style={{ fontSize: isMobile ? '24px' : '32px', fontWeight: '700', color: '#1E1E1E', marginBottom: '12px', letterSpacing: '-0.5px' }}>
           {currentCategoryName}
         </h1>
         <p style={{ fontSize: isMobile ? '13px' : '14px', color: '#666', lineHeight: '1.7', margin: 0 }}>
@@ -241,7 +394,7 @@ export default function ProductList({ category, products = [], sale }) {
 
       <hr style={{ border: 'none', borderTop: '1px solid #E2DDD5', margin: isMobile ? '18px 0' : '30px 0' }} />
 
-    {/* Toolbar — Mobile/Tablet/Desktop Responsive */}
+      {/* Toolbar */}
       <div
         style={{
           display: 'flex',
@@ -252,16 +405,15 @@ export default function ProductList({ category, products = [], sale }) {
           gap: isMobile ? '12px' : '16px',
           marginBottom: isMobile ? '20px' : '30px',
           paddingBottom: isMobile ? '12px' : '0',
-          borderBottom: isMobile ? '1px solid #EFECE6' : 'none'
+          borderBottom: isMobile ? '1px solid #EFECE6' : 'none',
         }}
       >
-        {/* Row 1 on Mobile: Results count + FILTER button */}
         <div
           style={{
             display: 'flex',
             justifyContent: isMobile ? 'space-between' : 'flex-start',
             alignItems: 'center',
-            gap: isMobile ? '10px' : '20px'
+            gap: isMobile ? '10px' : '20px',
           }}
         >
           <span style={{ fontSize: isMobile ? '12px' : '14px', color: '#444' }}>
@@ -286,20 +438,19 @@ export default function ProductList({ category, products = [], sale }) {
               alignItems: 'center',
               gap: '8px',
               borderRadius: '2px',
-              flexShrink: 0
+              flexShrink: 0,
             }}
           >
             <span>☰</span> FILTER
           </button>
         </div>
 
-        {/* Row 2 on Mobile: Grid toggle icons + Sort dropdown */}
         <div
           style={{
             display: 'flex',
             justifyContent: isMobile ? 'space-between' : 'flex-end',
             alignItems: 'center',
-            gap: isMobile ? '12px' : '20px'
+            gap: isMobile ? '12px' : '20px',
           }}
         >
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -313,7 +464,7 @@ export default function ProductList({ category, products = [], sale }) {
                 cursor: 'pointer',
                 fontSize: '17px',
                 padding: '4px',
-                color: viewMode === 'grid4' ? '#1E1E1E' : '#AAA'
+                color: viewMode === 'grid4' ? '#1E1E1E' : '#AAA',
               }}
             >
               ⊞
@@ -328,7 +479,7 @@ export default function ProductList({ category, products = [], sale }) {
                 cursor: 'pointer',
                 fontSize: '17px',
                 padding: '4px',
-                color: viewMode === 'sideBySide2' ? '#1E1E1E' : '#AAA'
+                color: viewMode === 'sideBySide2' ? '#1E1E1E' : '#AAA',
               }}
             >
               ☰
@@ -347,7 +498,7 @@ export default function ProductList({ category, products = [], sale }) {
               borderBottom: '1px solid #CCC',
               cursor: 'pointer',
               outline: 'none',
-              maxWidth: isMobile ? '170px' : 'none'
+              maxWidth: isMobile ? '170px' : 'none',
             }}
           >
             <option value="latest">Sort by latest</option>
@@ -367,7 +518,7 @@ export default function ProductList({ category, products = [], sale }) {
             backgroundColor: 'rgba(0,0,0,0.45)',
             zIndex: 1200,
             display: 'flex',
-            justifyContent: 'flex-start'
+            justifyContent: 'flex-start',
           }}
         >
           <div
@@ -382,7 +533,7 @@ export default function ProductList({ category, products = [], sale }) {
               boxShadow: '4px 0 24px rgba(0,0,0,0.15)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '22px'
+              gap: '22px',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #EAE5DC', paddingBottom: '14px' }}>
@@ -438,7 +589,7 @@ export default function ProductList({ category, products = [], sale }) {
                             fontSize: '14px',
                             fontWeight: '600',
                             color: '#1F2937',
-                            cursor: isSinglePageCategory ? 'default' : 'pointer'
+                            cursor: isSinglePageCategory ? 'default' : 'pointer',
                           }}
                         >
                           <input
@@ -460,7 +611,7 @@ export default function ProductList({ category, products = [], sale }) {
                               marginTop: '10px',
                               marginLeft: '24px',
                               paddingLeft: '10px',
-                              borderLeft: '1px solid #E5E7EB'
+                              borderLeft: '1px solid #E5E7EB',
                             }}
                           >
                             {subItems.map((subCat) => (
@@ -472,7 +623,7 @@ export default function ProductList({ category, products = [], sale }) {
                                   gap: '8px',
                                   fontSize: '13px',
                                   color: '#374151',
-                                  cursor: 'pointer'
+                                  cursor: 'pointer',
                                 }}
                               >
                                 <input
@@ -489,6 +640,64 @@ export default function ProductList({ category, products = [], sale }) {
                       </div>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {/* Size Filter (Draft) */}
+            <div>
+              <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: '800', color: '#0B132B' }}>Size</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {availableSizes.map((sz) => (
+                  <label
+                    key={sz}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      fontSize: '14px',
+                      color: '#1F2937',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draftSizes.includes(sz)}
+                      onChange={() => toggleDraftSize(sz)}
+                      style={{ width: '16px', height: '16px', accentColor: '#1E1E1E' }}
+                    />
+                    <span>{sz}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Color Filter (Draft) */}
+            {availableColors.length > 0 && (
+              <div>
+                <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: '800', color: '#0B132B' }}>Color</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {availableColors.map((col) => (
+                    <label
+                      key={col}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        fontSize: '14px',
+                        color: '#1F2937',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={draftColors.includes(col)}
+                        onChange={() => toggleDraftColor(col)}
+                        style={{ width: '16px', height: '16px', accentColor: '#1E1E1E' }}
+                      />
+                      <span>{col}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
             )}
@@ -539,7 +748,16 @@ export default function ProductList({ category, products = [], sale }) {
       )}
 
       {filteredProducts.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '60px 20px', color: '#666', backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #EAE5DC' }}>
+        <div
+          style={{
+            textAlign: 'center',
+            padding: '60px 20px',
+            color: '#666',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid #EAE5DC',
+          }}
+        >
           <p style={{ fontSize: '16px', margin: 0 }}>No products found matching your criteria.</p>
         </div>
       ) : viewMode === 'grid4' ? (
@@ -547,7 +765,7 @@ export default function ProductList({ category, products = [], sale }) {
           style={{
             display: 'grid',
             gridTemplateColumns: getGridTemplateColumns(),
-            gap: isMobile ? '14px' : '28px'
+            gap: isMobile ? '14px' : '28px',
           }}
         >
           {filteredProducts.map((product) => (
@@ -555,22 +773,26 @@ export default function ProductList({ category, products = [], sale }) {
           ))}
         </div>
       ) : (
-        /* 2-Column 3:4 Full Photo + Right-Side Vertically Centered Text */
         <div
           style={{
             display: 'grid',
             gridTemplateColumns: getGridTemplateColumns(),
-            gap: isMobile ? '18px' : '32px'
+            gap: isMobile ? '18px' : '24px',
           }}
         >
           {filteredProducts.map((product) => {
             const colorsList = product.colors || [];
             const firstColor = colorsList[0] || {};
-            const imgSrc = firstColor.image || (product.images && product.images[0]) || product.image || 'https://via.placeholder.com/400';
+            const imgSrc =
+              firstColor.image ||
+              (product.images && product.images[0]) ||
+              product.image ||
+              'https://via.placeholder.com/400';
             const totalStock = getProductTotalStock(product);
             const isOutOfStock = totalStock === 0;
             const basePrice = Number(product.price || 0);
-            const activePrice = product.isOnSale && product.salePrice ? Number(product.salePrice) : basePrice;
+            const activePrice =
+              product.isOnSale && product.salePrice ? Number(product.salePrice) : basePrice;
             const installmentPrice = Math.round(activePrice / 3);
 
             return (
@@ -580,26 +802,27 @@ export default function ProductList({ category, products = [], sale }) {
                   display: 'flex',
                   flexDirection: isMobile ? 'column' : 'row',
                   alignItems: isMobile ? 'stretch' : 'center',
-                  gap: isMobile ? '12px' : '22px',
+                  gap: isMobile ? '12px' : '20px',
                   backgroundColor: '#FFFFFF',
-                  padding: '10px',
-                  borderRadius: '6px'
+                  padding: '12px',
+                  borderRadius: '6px',
+                  minWidth: 0,
+                  boxSizing: 'border-box',
                 }}
               >
-                {/* 3:4 Ratio Full View Photo Box */}
                 <Link
                   to={`/product/${product._id || product.id}`}
                   style={{
                     position: 'relative',
-                    width: isMobile ? '100%' : '210px',
+                    width: isMobile ? '100%' : '45%',
+                    maxWidth: isMobile ? '100%' : '220px',
                     aspectRatio: '3 / 4',
-                    backgroundColor: '#F5F2EC',
-                    overflow: 'hidden',
                     flexShrink: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderRadius: '4px'
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    borderRadius: '6px',
+                    backgroundColor: '#FAF8F5',
+                    display: 'block',
                   }}
                 >
                   {isOutOfStock && (
@@ -611,10 +834,10 @@ export default function ProductList({ category, products = [], sale }) {
                         backgroundColor: '#DC2626',
                         color: '#FFFFFF',
                         padding: '4px 8px',
+                        borderRadius: '4px',
                         fontSize: '10px',
                         fontWeight: '800',
-                        zIndex: 4,
-                        borderRadius: '2px'
+                        zIndex: 2,
                       }}
                     >
                       OUT OF STOCK
@@ -626,69 +849,129 @@ export default function ProductList({ category, products = [], sale }) {
                     style={{
                       width: '100%',
                       height: '100%',
-                      objectFit: 'contain',
-                      objectPosition: `${firstColor.posX ?? 50}% ${firstColor.posY ?? 50}%`,
-                      opacity: isOutOfStock ? 0.72 : 1
+                      objectFit: 'cover',
+                      objectPosition: `${firstColor.posX ?? 50}% ${firstColor.posY ?? 0}%`,
+                      display: 'block',
+                      opacity: isOutOfStock ? 0.75 : 1,
                     }}
                   />
                 </Link>
 
-                {/* Right-Side Vertically Centered Text Details */}
                 <div
                   style={{
                     flex: 1,
                     minWidth: 0,
+                    width: '100%',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'center',
-                    gap: '8px'
+                    alignItems: isMobile ? 'flex-start' : 'center',
+                    textAlign: isMobile ? 'left' : 'center',
+                    gap: '7px',
+                    boxSizing: 'border-box',
                   }}
                 >
                   <Link
                     to={`/product/${product._id || product.id}`}
-                    style={{ fontSize: '17px', fontWeight: '600', color: '#1E1E1E', textDecoration: 'none', lineHeight: '1.35' }}
+                    style={{
+                      textDecoration: 'none',
+                      color: '#1E1E1E',
+                      fontSize: '15px',
+                      fontWeight: '700',
+                      lineHeight: '1.35',
+                      overflowWrap: 'break-word',
+                    }}
                   >
                     {product.name}
                   </Link>
 
-                  <div style={{ fontSize: '12px', letterSpacing: '0.6px', textTransform: 'uppercase', color: '#666' }}>
-                    {product.subCategory ? `${product.category} • ${product.subCategory}` : product.category}
+                  <div
+                    style={{
+                      fontSize: '11px',
+                      color: '#666666',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.4px',
+                      lineHeight: '1.35',
+                    }}
+                  >
+                    {product.category}
+                    {product.subCategory ? ` • ${product.subCategory}` : ''}
                   </div>
 
-                  <div style={{ fontSize: '15px', fontWeight: '700', color: '#1E1E1E' }}>
+                  <div
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: '700',
+                      color: '#1E1E1E',
+                    }}
+                  >
                     {product.isOnSale && product.salePrice ? (
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span style={{ textDecoration: 'line-through', color: '#888', fontSize: '13px', fontWeight: '400' }}>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                          justifyContent: isMobile ? 'flex-start' : 'center',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <span
+                          style={{
+                            textDecoration: 'line-through',
+                            color: '#888888',
+                            fontWeight: '400',
+                          }}
+                        >
                           LKR {basePrice.toLocaleString()}
                         </span>
-                        <span style={{ color: '#DC2626' }}>LKR {activePrice.toLocaleString()}</span>
-                      </div>
+                        <span style={{ color: '#DC2626' }}>
+                          LKR {Number(product.salePrice).toLocaleString()}
+                        </span>
+                      </span>
                     ) : (
                       <span>LKR {basePrice.toLocaleString()}</span>
                     )}
                   </div>
 
-                  <div style={{ fontSize: '12px', color: '#333', lineHeight: '1.5' }}>
-                    3 X LKR {installmentPrice.toLocaleString()} or 4.5% Cashback with{' '}
-                    <span style={{ backgroundColor: '#1E1E1E', color: '#FFF', padding: '1px 6px', borderRadius: '3px', fontSize: '10px', fontWeight: '700' }}>
-                      mintpay
-                    </span>
+                  <div
+                    style={{
+                      fontSize: '12px',
+                      color: '#555555',
+                      lineHeight: '1.4',
+                    }}
+                  >
+                    Cash on Delivery or Online Payment
                   </div>
+
+                  {activePrice > 0 && (
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        color: '#777777',
+                        lineHeight: '1.35',
+                      }}
+                    >
+                    </div>
+                  )}
 
                   <Link
                     to={`/product/${product._id || product.id}`}
                     style={{
-                      display: 'inline-block',
-                      textAlign: 'center',
-                      padding: '10px 16px',
-                      fontSize: '12px',
-                      fontWeight: '700',
-                      letterSpacing: '0.8px',
-                      color: '#1E1E1E',
+                      marginTop: '4px',
+                      width: '100%',
+                      maxWidth: isMobile ? '100%' : '180px',
+                      padding: '10px 10px',
                       backgroundColor: '#FFFFFF',
+                      color: '#1E1E1E',
                       border: '1px solid #1E1E1E',
+                      borderRadius: '2px',
+                      fontSize: '11.5px',
+                      fontWeight: '700',
+                      letterSpacing: '0.4px',
                       textDecoration: 'none',
-                      marginTop: '4px'
+                      textAlign: 'center',
+                      boxSizing: 'border-box',
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     SELECT OPTIONS

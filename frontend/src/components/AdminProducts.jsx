@@ -2,6 +2,61 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
+const LETTER_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
+const NUMBER_SIZES = ['30', '32', '34', '36', '38', '40'];
+
+const getSizeSetForProduct = (category = '', subCategory = '', name = '') => {
+  const sub = String(subCategory || '').toLowerCase();
+  const prodName = String(name || '').toLowerCase();
+
+  // Dress, Frock, Top, Shirt, Hoodie போன்றவை வந்தால் Letter size தான்
+  const isUpperOrDress =
+    sub.includes('dress') ||
+    sub.includes('frock') ||
+    sub.includes('top') ||
+    sub.includes('shirt') ||
+    sub.includes('hoodie') ||
+    sub.includes('skirt') ||
+    sub.includes('blouse') ||
+    sub.includes('body suit') ||
+    prodName.includes('dress') ||
+    prodName.includes('frock') ||
+    prodName.includes('top') ||
+    prodName.includes('shirt') ||
+    prodName.includes('hoodie');
+
+  if (isUpperOrDress) return LETTER_SIZES;
+
+  const isNumberSizeItem =
+    sub.includes('denim') ||
+    sub.includes('trouser') ||
+    sub.includes('pant') ||
+    sub.includes('jean') ||
+    sub.includes('short') ||
+    prodName.includes('denim') ||
+    prodName.includes('trouser') ||
+    prodName.includes('pant') ||
+    prodName.includes('jean') ||
+    prodName.includes('short');
+
+  return isNumberSizeItem ? NUMBER_SIZES : LETTER_SIZES;
+};
+
+const buildSizesObject = (sizeKeys, sourceSizes = {}, defaultEmptyVal = '') => {
+  const obj = {};
+  sizeKeys.forEach((key) => {
+    const matchedKey =
+      sourceSizes && typeof sourceSizes === 'object'
+        ? Object.keys(sourceSizes).find((k) => String(k).toUpperCase() === String(key).toUpperCase())
+        : undefined;
+    obj[key] =
+      matchedKey !== undefined && sourceSizes[matchedKey] !== undefined
+        ? sourceSizes[matchedKey]
+        : defaultEmptyVal;
+  });
+  return obj;
+};
+
 export default function AdminProducts({
   activeTab = 'add-product',
   editingProductData = null,
@@ -46,16 +101,83 @@ export default function AdminProducts({
 
   const [sizeGuideImage, setSizeGuideImage] = useState('');
 
-  const [colorVariants, setColorVariants] = useState([
-    { colorName: 'Black', image: '', posX: 50, posY: 0, sizes: { S: '', M: '', L: '', XL: '' } }
-  ]);
-
   const [editingId, setEditingId] = useState(null);
   const [expandedProductId, setExpandedProductId] = useState(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
 
+  const activeSizeKeys = getSizeSetForProduct(
+    category,
+    subCategory,
+    name,
+    editingId ? editingProductData?.colors?.[0]?.sizes : null
+  );
+
+  // ஒவ்வொரு கலரிலும் பல போட்டோக்கள்: images: [{ url, posX, posY }]
+  const createEmptyColorVariant = (defaultColorName = '', sizeKeys = activeSizeKeys) => ({
+    colorName: defaultColorName,
+    images: [],
+    activePhotoIndex: 0,
+    image: '',
+    posX: 50,
+    posY: 0,
+    sizes: buildSizesObject(sizeKeys, {}, '')
+  });
+
+  const normalizeColorVariant = (cv, sizeKeys = activeSizeKeys) => {
+    const rawImages = Array.isArray(cv?.images) && cv.images.length > 0
+      ? cv.images.map((item) => {
+          if (typeof item === 'string') {
+            return {
+              url: item,
+              posX: cv.posX ?? 50,
+              posY: cv.posY ?? 0
+            };
+          }
+          return {
+            url: item.url || item.image || '',
+            posX: item.posX ?? cv.posX ?? 50,
+            posY: item.posY ?? cv.posY ?? 0
+          };
+        }).filter((imgObj) => Boolean(imgObj.url))
+      : cv?.image
+      ? [{ url: cv.image, posX: cv.posX ?? 50, posY: cv.posY ?? 0 }]
+      : [];
+
+    const firstImg = rawImages[0] || { url: '', posX: 50, posY: 0 };
+
+    return {
+      colorName: cv?.colorName || '',
+      images: rawImages,
+      activePhotoIndex: 0,
+      image: firstImg.url,
+      posX: firstImg.posX,
+      posY: firstImg.posY,
+      sizes: buildSizesObject(sizeKeys, cv?.sizes || {}, '')
+    };
+  };
+
+  const [colorVariants, setColorVariants] = useState([
+    createEmptyColorVariant('Black', NUMBER_SIZES)
+  ]);
+
+  useEffect(() => {
+    const nextKeys = getSizeSetForProduct(
+      category,
+      subCategory,
+      name,
+      editingId ? editingProductData?.colors?.[0]?.sizes : null
+    );
+    setColorVariants((prev) =>
+      prev.map((cv) => ({
+        ...cv,
+        sizes: buildSizesObject(nextKeys, cv.sizes, '')
+      }))
+    );
+  }, [category, subCategory, name]);
+
   const resetFormFields = () => {
+    const defaultKeys = getSizeSetForProduct('MEN', 'Denims', '');
     setEditingId(null);
     setName('');
     setCategory('MEN');
@@ -66,20 +188,28 @@ export default function AdminProducts({
     setSalePrice('');
     setIsNewArrival(false);
     setSizeGuideImage('');
-    setColorVariants([{ colorName: 'Black', image: '', posX: 50, posY: 0, sizes: { S: '', M: '', L: '', XL: '' } }]);
+    setColorVariants([createEmptyColorVariant('Black', defaultKeys)]);
     setFormErrors({});
   };
 
   useEffect(() => {
     if (editingProductData) {
+      const nextCat = editingProductData.category || 'MEN';
+      const nextSub = dropdownData[nextCat]
+        ? (editingProductData.subCategory || dropdownData[nextCat][0])
+        : '';
+      const nextName = editingProductData.name || '';
+      const nextKeys = getSizeSetForProduct(
+        nextCat,
+        nextSub,
+        nextName,
+        editingProductData.colors?.[0]?.sizes
+      );
+
       setEditingId(editingProductData._id);
-      setName(editingProductData.name || '');
-      setCategory(editingProductData.category || 'MEN');
-      if (dropdownData[editingProductData.category]) {
-        setSubCategory(editingProductData.subCategory || dropdownData[editingProductData.category][0]);
-      } else {
-        setSubCategory('');
-      }
+      setName(nextName);
+      setCategory(nextCat);
+      setSubCategory(nextSub);
       setDescription(editingProductData.description || '');
       setPrice(editingProductData.price ?? '');
       setIsOnSale(editingProductData.isOnSale || false);
@@ -88,8 +218,8 @@ export default function AdminProducts({
       setSizeGuideImage(editingProductData.sizeGuideImage || '');
       setColorVariants(
         editingProductData.colors && editingProductData.colors.length > 0
-          ? editingProductData.colors
-          : [{ colorName: 'Black', image: '', posX: 50, posY: 0, sizes: { S: '', M: '', L: '', XL: '' } }]
+          ? editingProductData.colors.map((cv) => normalizeColorVariant(cv, nextKeys))
+          : [createEmptyColorVariant('Black', nextKeys)]
       );
       setFormErrors({});
     } else if (!editingProductData && editingId) {
@@ -119,46 +249,142 @@ export default function AdminProducts({
   };
 
   const handleAddColorVariant = () => {
-    setColorVariants([...colorVariants, { colorName: '', image: '', posX: 50, posY: 0, sizes: { S: '', M: '', L: '', XL: '' } }]);
+    setColorVariants((prev) => [...prev, createEmptyColorVariant('', activeSizeKeys)]);
   };
 
   const handleRemoveColorVariant = (index) => {
     if (colorVariants.length === 1) return;
-    setColorVariants(colorVariants.filter((_, idx) => idx !== index));
+    setColorVariants((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleColorNameChange = (index, value) => {
-    const updated = [...colorVariants];
-    updated[index].colorName = value;
-    setColorVariants(updated);
+    setColorVariants((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], colorName: value };
+      return updated;
+    });
   };
 
   const handleColorSizeChange = (colorIndex, sizeKey, value) => {
-    const updated = [...colorVariants];
-    updated[colorIndex].sizes[sizeKey] = value;
-    setColorVariants(updated);
-  };
-
-  const handleColorFileChange = (index, e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const updated = [...colorVariants];
-        updated[index].image = reader.result;
-        updated[index].posX = 50;
-        updated[index].posY = 0;
-        setColorVariants(updated);
+    setColorVariants((prev) => {
+      const updated = [...prev];
+      updated[colorIndex] = {
+        ...updated[colorIndex],
+        sizes: {
+          ...updated[colorIndex].sizes,
+          [sizeKey]: value
+        }
       };
-      reader.readAsDataURL(file);
-    }
+      return updated;
+    });
   };
 
-  const handlePositionMove = (index, axis, value) => {
-    const updated = [...colorVariants];
-    if (axis === 'X') updated[index].posX = Number(value);
-    if (axis === 'Y') updated[index].posY = Number(value);
-    setColorVariants(updated);
+  // ஒரே கலருக்குப் பல போட்டோக்களைச் சேர்க்கும் function
+  const handleColorFilesChange = (colorIndex, e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    Promise.all(
+      files.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              resolve({
+                url: reader.result,
+                posX: 50,
+                posY: 0
+              });
+            };
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((newPhotoObjs) => {
+      setColorVariants((prev) => {
+        const updated = [...prev];
+        const current = updated[colorIndex];
+        const existingPhotos = Array.isArray(current.images) ? current.images : [];
+        const combinedPhotos = [...existingPhotos, ...newPhotoObjs];
+        const nextActiveIdx = combinedPhotos.length - newPhotoObjs.length;
+        const activePhoto = combinedPhotos[nextActiveIdx] || combinedPhotos[0] || { url: '', posX: 50, posY: 0 };
+
+        updated[colorIndex] = {
+          ...current,
+          images: combinedPhotos,
+          activePhotoIndex: nextActiveIdx,
+          image: combinedPhotos[0]?.url || '',
+          posX: activePhoto.posX ?? 50,
+          posY: activePhoto.posY ?? 0
+        };
+        return updated;
+      });
+    });
+
+    e.target.value = '';
+  };
+
+  const handleSelectPhotoIndex = (colorIndex, photoIdx) => {
+    setColorVariants((prev) => {
+      const updated = [...prev];
+      const current = updated[colorIndex];
+      const targetPhoto = current.images[photoIdx];
+      if (!targetPhoto) return prev;
+
+      updated[colorIndex] = {
+        ...current,
+        activePhotoIndex: photoIdx,
+        posX: targetPhoto.posX ?? 50,
+        posY: targetPhoto.posY ?? 0
+      };
+      return updated;
+    });
+  };
+
+  const handleRemovePhotoAtIndex = (colorIndex, photoIdx) => {
+    setColorVariants((prev) => {
+      const updated = [...prev];
+      const current = updated[colorIndex];
+      const filteredPhotos = current.images.filter((_, idx) => idx !== photoIdx);
+      const nextActiveIdx = Math.max(0, Math.min(current.activePhotoIndex, filteredPhotos.length - 1));
+      const activePhoto = filteredPhotos[nextActiveIdx] || { url: '', posX: 50, posY: 0 };
+
+      updated[colorIndex] = {
+        ...current,
+        images: filteredPhotos,
+        activePhotoIndex: nextActiveIdx,
+        image: filteredPhotos[0]?.url || '',
+        posX: activePhoto.posX ?? 50,
+        posY: activePhoto.posY ?? 0
+      };
+      return updated;
+    });
+  };
+
+  const handlePositionMove = (colorIndex, axis, value) => {
+    const numVal = Number(value);
+    setColorVariants((prev) => {
+      const updated = [...prev];
+      const current = updated[colorIndex];
+      const activeIdx = current.activePhotoIndex || 0;
+      const updatedImages = (current.images || []).map((imgObj, idx) => {
+        if (idx !== activeIdx) return imgObj;
+        return {
+          ...imgObj,
+          posX: axis === 'X' ? numVal : (imgObj.posX ?? 50),
+          posY: axis === 'Y' ? numVal : (imgObj.posY ?? 0)
+        };
+      });
+
+      const activeImg = updatedImages[activeIdx] || {};
+
+      updated[colorIndex] = {
+        ...current,
+        images: updatedImages,
+        posX: activeImg.posX ?? (axis === 'X' ? numVal : current.posX ?? 50),
+        posY: activeImg.posY ?? (axis === 'Y' ? numVal : current.posY ?? 0)
+      };
+      return updated;
+    });
   };
 
   const handleSaveProduct = async (e) => {
@@ -175,11 +401,14 @@ export default function AdminProducts({
       if (!cv.colorName.trim()) {
         errors[`colorName_${idx}`] = 'Color name is required.';
       }
-      if (!cv.image) {
-        errors[`colorImage_${idx}`] = 'Color photo is required.';
+      const hasAnyPhoto = (Array.isArray(cv.images) && cv.images.length > 0) || Boolean(cv.image);
+      if (!hasAnyPhoto) {
+        errors[`colorImage_${idx}`] = 'At least one photo for this color is required.';
       }
-      
-      const isAnySizeEmpty = cv.sizes.S === '' || cv.sizes.M === '' || cv.sizes.L === '' || cv.sizes.XL === '';
+
+      const isAnySizeEmpty = activeSizeKeys.some(
+        (sz) => cv.sizes?.[sz] === '' || cv.sizes?.[sz] === undefined || cv.sizes?.[sz] === null
+      );
       if (isAnySizeEmpty) {
         errors[`colorStock_${idx}`] = 'Please fill all size quantities (enter 0 if out of stock).';
       }
@@ -193,18 +422,24 @@ export default function AdminProducts({
 
     setFormErrors({});
 
-    const formattedColors = colorVariants.map(cv => ({
-      colorName: cv.colorName,
-      image: cv.image,
-      posX: cv.posX ?? 50,
-      posY: cv.posY ?? 0,
-      sizes: {
-        S: Number(cv.sizes.S) || 0,
-        M: Number(cv.sizes.M) || 0,
-        L: Number(cv.sizes.L) || 0,
-        XL: Number(cv.sizes.XL) || 0,
-      }
-    }));
+    const formattedColors = colorVariants.map((cv) => {
+      const normalized = normalizeColorVariant(cv, activeSizeKeys);
+      const primaryPhoto = normalized.images[0] || { url: '', posX: 50, posY: 0 };
+
+      const cleanSizes = {};
+      activeSizeKeys.forEach((sz) => {
+        cleanSizes[sz] = Number(normalized.sizes[sz]) || 0;
+      });
+
+      return {
+        colorName: normalized.colorName,
+        image: primaryPhoto.url,
+        images: normalized.images,
+        posX: primaryPhoto.posX ?? 50,
+        posY: primaryPhoto.posY ?? 0,
+        sizes: cleanSizes
+      };
+    });
 
     const productData = {
       name,
@@ -237,7 +472,6 @@ export default function AdminProducts({
       setTimeout(() => {
         setSuccessMessage('');
       }, 4000);
-
     } catch (err) {
       console.error('Error saving product:', err);
       alert('Failed to save product. Check backend connection.');
@@ -288,7 +522,6 @@ export default function AdminProducts({
     return diffDays <= 60;
   };
 
-  // ஸ்டாக் உள்ளவை மட்டும் Products Catalog-ல் இருக்கும்; ஸ்டாக் 0 ஆனவை Out of Stock-ல் மட்டும் இருக்கும்
   const availableCatalogProducts = products.filter((p) => getTotalStock(p.colors) > 0);
   const outOfStockProducts = products.filter((p) => getTotalStock(p.colors) === 0);
   const displayedProducts = catalogSubTab === 'out-of-stock' ? outOfStockProducts : availableCatalogProducts;
@@ -337,7 +570,6 @@ export default function AdminProducts({
       {/* ================= ADD / EDIT PRODUCT FORM VIEW ================= */}
       {activeTab === 'add-product' && (
         <>
-          {/* SUCCESS BANNER ABOVE THE FORM */}
           {successMessage && (
             <div style={{ backgroundColor: '#D1FAE5', border: '1px solid #10B981', color: '#065F46', padding: '14px 20px', borderRadius: '8px', marginBottom: '20px', fontWeight: '700', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '10px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
               <span>✅</span> {successMessage}
@@ -504,11 +736,11 @@ export default function AdminProducts({
                 {formErrors.sizeGuideImage && <div style={errorTextStyle}>{formErrors.sizeGuideImage}</div>}
               </div>
 
-              {/* SECTION 4 & 5: Color Variants & Fixed 3:4 Frame Position Adjuster */}
+              {/* SECTION 4 & 5: Multiple Color-wise Photos, Fixed Frame Adjuster & Size Stock Management */}
               <div style={{ borderTop: '1px solid #E5E7EB', paddingTop: '20px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
                   <h4 style={{ fontSize: '13px', fontWeight: '700', color: '#4B5563', textTransform: 'uppercase', margin: 0, letterSpacing: '0.05em' }}>
-                    4 & 5. Color-wise Photos, Fixed Frame Adjuster & Size Stock Management *
+                    4 & 5. Color-wise Photos (Multiple), Fixed Frame Adjuster & Size Stock Management *
                   </h4>
                   <button
                     type="button"
@@ -520,169 +752,271 @@ export default function AdminProducts({
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {colorVariants.map((colorVar, cIndex) => (
-                    <div key={cIndex} style={{ backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '20px' }}>
-                      
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, maxWidth: '380px' }}>
-                          <span style={{ fontSize: '12px', fontWeight: '700', color: '#374151' }}>Color Name *:</span>
-                          <input
-                            type="text"
-                            value={colorVar.colorName}
-                            onChange={(e) => handleColorNameChange(cIndex, e.target.value)}
-                            placeholder="e.g. Maroon / Red"
-                            style={{ ...inputStyle, padding: '8px 12px', borderColor: formErrors[`colorName_${cIndex}`] ? '#DC2626' : '#D1D5DB' }}
-                          />
-                        </div>
-                        {colorVariants.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveColorVariant(cIndex)}
-                            style={{ backgroundColor: '#FEE2E2', color: '#991B1B', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
-                          >
-                            Remove Color
-                          </button>
-                        )}
-                      </div>
-                      {formErrors[`colorName_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorName_${cIndex}`]}</div>}
+                  {colorVariants.map((colorVar, cIndex) => {
+                    const photosList = Array.isArray(colorVar.images) ? colorVar.images : [];
+                    const activeIdx = Math.min(colorVar.activePhotoIndex || 0, Math.max(0, photosList.length - 1));
+                    const activePhotoObj = photosList[activeIdx] || null;
+                    const displayPosX = activePhotoObj ? (activePhotoObj.posX ?? 50) : (colorVar.posX ?? 50);
+                    const displayPosY = activePhotoObj ? (activePhotoObj.posY ?? 0) : (colorVar.posY ?? 0);
 
-                      {/* FIXED FRAME POSITION ADJUSTER */}
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '24px', marginBottom: '16px', marginTop: '12px', flexWrap: 'wrap', backgroundColor: '#FFF', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                    return (
+                      <div key={cIndex} style={{ backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '20px' }}>
                         
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: '220px' }}>
-                          <label style={{ fontSize: '12px', fontWeight: '600', color: '#374151' }}>Photo for this Color *:</label>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => handleColorFileChange(cIndex, e)}
-                            style={fileInputStyle}
-                          />
-
-                          {colorVar.image && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '8px', backgroundColor: '#F9FAFB', padding: '10px', borderRadius: '6px', border: '1px solid #E5E7EB' }}>
-                              <span style={{ fontSize: '11px', fontWeight: '700', color: '#374151' }}>📱 Adjust Frame Position:</span>
-                              
-                              <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#6B7280', marginBottom: '2px' }}>
-                                  <span>Left</span>
-                                  <span>Horizontal ({colorVar.posX || 50}%)</span>
-                                  <span>Right</span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min="0"
-                                  max="100"
-                                  value={colorVar.posX ?? 50}
-                                  onChange={(e) => handlePositionMove(cIndex, 'X', e.target.value)}
-                                  style={{ width: '100%', accentColor: '#111827' }}
-                                />
-                              </div>
-
-                              <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#6B7280', marginBottom: '2px' }}>
-                                  <span>Top</span>
-                                  <span>Vertical ({colorVar.posY || 0}%)</span>
-                                  <span>Bottom</span>
-                                </div>
-                                <input
-                                  type="range"
-                                  min="0"
-                                  max="100"
-                                  value={colorVar.posY ?? 0}
-                                  onChange={(e) => handlePositionMove(cIndex, 'Y', e.target.value)}
-                                  style={{ width: '100%', accentColor: '#111827' }}
-                                />
-                              </div>
-                            </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, maxWidth: '380px' }}>
+                            <span style={{ fontSize: '12px', fontWeight: '700', color: '#374151' }}>Color Name *:</span>
+                            <input
+                              type="text"
+                              value={colorVar.colorName}
+                              onChange={(e) => handleColorNameChange(cIndex, e.target.value)}
+                              placeholder="e.g. Blue / Black"
+                              style={{ ...inputStyle, padding: '8px 12px', borderColor: formErrors[`colorName_${cIndex}`] ? '#DC2626' : '#D1D5DB' }}
+                            />
+                          </div>
+                          {colorVariants.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveColorVariant(cIndex)}
+                              style={{ backgroundColor: '#FEE2E2', color: '#991B1B', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
+                            >
+                              Remove Color
+                            </button>
                           )}
                         </div>
+                        {formErrors[`colorName_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorName_${cIndex}`]}</div>}
 
-                        {/* LOCKED 3:4 FIXED FRAME PREVIEW */}
-                        <div>
-                          <span style={{ display: 'block', fontSize: '11px', fontWeight: '700', marginBottom: '4px', color: '#374151' }}>
-                            Locked 3:4 Frame Preview:
-                          </span>
-                          <div style={{ 
-                            width: '120px', 
-                            height: '160px', 
-                            backgroundColor: '#FAF8F5', 
-                            borderRadius: '8px', 
-                            overflow: 'hidden', 
-                            border: '2px solid #111827', 
-                            display: 'flex', 
-                            alignItems: 'center', 
-                            justifyContent: 'center',
-                            position: 'relative',
-                            boxShadow: '0 2px 5px rgba(0,0,0,0.1)'
-                          }}>
-                            {colorVar.image ? (
-                              <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
-                                <img
-                                  src={colorVar.image}
-                                  alt="Locked Frame preview"
-                                  style={{ 
-                                    width: '100%', 
-                                    height: '100%', 
-                                    objectFit: 'cover', 
-                                    objectPosition: `${colorVar.posX ?? 50}% ${colorVar.posY ?? 0}%`
-                                  }}
-                                />
+                        {/* MULTIPLE PHOTOS UPLOAD + LOCKED FRAME PREVIEW + POSITION ADJUSTER */}
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '24px', marginBottom: '16px', marginTop: '12px', flexWrap: 'wrap', backgroundColor: '#FFF', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
+                          
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minWidth: '240px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <label style={{ fontSize: '12px', fontWeight: '600', color: '#374151' }}>
+                                Photos for <span style={{ color: '#2563EB' }}>{colorVar.colorName || 'this color'}</span> * (Multiple allowed):
+                              </label>
+                              <span style={{ fontSize: '11px', fontWeight: '700', color: '#4B5563', backgroundColor: '#F3F4F6', padding: '2px 8px', borderRadius: '999px' }}>
+                                {photosList.length} {photosList.length === 1 ? 'Photo' : 'Photos'}
+                              </span>
+                            </div>
+
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={(e) => handleColorFilesChange(cIndex, e)}
+                              style={fileInputStyle}
+                            />
+
+                            {/* UPLOADED PHOTOS THUMBNAIL STRIP BELOW */}
+                            {photosList.length > 0 && (
+                              <div style={{ marginTop: '6px' }}>
+                                <div style={{ fontSize: '11px', fontWeight: '700', color: '#4B5563', marginBottom: '8px' }}>
+                                  Uploaded Photos (Click a photo to adjust frame / remove):
+                                </div>
+                                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                                  {photosList.map((photoObj, pIdx) => {
+                                    const isSelectedPhoto = pIdx === activeIdx;
+                                    return (
+                                      <div
+                                        key={pIdx}
+                                        style={{
+                                          position: 'relative',
+                                          width: '66px',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          alignItems: 'center',
+                                          gap: '4px'
+                                        }}
+                                      >
+                                        <div
+                                          onClick={() => handleSelectPhotoIndex(cIndex, pIdx)}
+                                          style={{
+                                            width: '64px',
+                                            height: '84px',
+                                            borderRadius: '6px',
+                                            overflow: 'hidden',
+                                            border: isSelectedPhoto ? '2.5px solid #2563EB' : '1px solid #D1D5DB',
+                                            cursor: 'pointer',
+                                            backgroundColor: '#FAF8F5',
+                                            boxShadow: isSelectedPhoto ? '0 0 0 2px rgba(37,99,235,0.15)' : 'none'
+                                          }}
+                                        >
+                                          <img
+                                            src={photoObj.url}
+                                            alt={`${colorVar.colorName || 'Color'} photo ${pIdx + 1}`}
+                                            style={{
+                                              width: '100%',
+                                              height: '100%',
+                                              objectFit: 'cover',
+                                              objectPosition: `${photoObj.posX ?? 50}% ${photoObj.posY ?? 0}%`,
+                                              display: 'block'
+                                            }}
+                                          />
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemovePhotoAtIndex(cIndex, pIdx)}
+                                          title="Remove photo"
+                                          style={{
+                                            position: 'absolute',
+                                            top: '-6px',
+                                            right: '-4px',
+                                            width: '18px',
+                                            height: '18px',
+                                            borderRadius: '50%',
+                                            backgroundColor: '#DC2626',
+                                            color: '#FFFFFF',
+                                            border: 'none',
+                                            fontSize: '10px',
+                                            fontWeight: '800',
+                                            cursor: 'pointer',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            lineHeight: 1
+                                          }}
+                                        >
+                                          ✕
+                                        </button>
+
+                                        <span style={{ fontSize: '10px', fontWeight: isSelectedPhoto ? '800' : '600', color: isSelectedPhoto ? '#2563EB' : '#6B7280' }}>
+                                          #{pIdx + 1}{pIdx === 0 ? ' (Main)' : ''}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               </div>
-                            ) : (
-                              <span style={{ fontSize: '11px', color: '#9CA3AF', textAlign: 'center', padding: '10px' }}>No Image</span>
                             )}
-                          </div>
-                          <span style={{ display: 'block', fontSize: '10px', color: '#059669', marginTop: '4px', fontWeight: '700', textAlign: 'center' }}>
-                            ✓ 3:4 Fixed Ratio
-                          </span>
-                        </div>
 
-                      </div>
-                      {formErrors[`colorImage_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorImage_${cIndex}`]}</div>}
-
-                      {/* SIZE STOCK QUANTITY WITH AUTOMATIC OUT OF STOCK TAG */}
-                      <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', marginBottom: '8px', color: '#4B5563' }}>
-                          Stock quantities for each size in <span style={{ color: '#2563EB' }}>{colorVar.colorName || 'this color'}</span> (0 is allowed) *:
-                        </label>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-                          {['S', 'M', 'L', 'XL'].map((size) => {
-                            const rawVal = colorVar.sizes[size];
-                            const isSizeZero = rawVal !== '' && Number(rawVal) === 0;
-                            const isSizeLow = rawVal !== '' && Number(rawVal) > 0 && Number(rawVal) <= 5;
-
-                            return (
-                              <div key={size} style={{ display: 'flex', flexDirection: 'column', gap: '4px', backgroundColor: '#FFFFFF', padding: '10px 12px', borderRadius: '8px', border: isSizeZero ? '1px solid #FCA5A5' : '1px solid #D1D5DB' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                                  <span style={{ fontWeight: '700', fontSize: '13px', color: '#374151' }}>{size}:</span>
+                            {activePhotoObj && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '8px', backgroundColor: '#F9FAFB', padding: '10px', borderRadius: '6px', border: '1px solid #E5E7EB' }}>
+                                <span style={{ fontSize: '11px', fontWeight: '700', color: '#374151' }}>
+                                  📱 Adjust Frame Position (Photo #{activeIdx + 1}):
+                                </span>
+                                
+                                <div>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#6B7280', marginBottom: '2px' }}>
+                                    <span>Left</span>
+                                    <span>Horizontal ({displayPosX}%)</span>
+                                    <span>Right</span>
+                                  </div>
                                   <input
-                                    type="number"
+                                    type="range"
                                     min="0"
-                                    value={rawVal}
-                                    onChange={(e) => handleColorSizeChange(cIndex, size, e.target.value)}
-                                    placeholder="0"
-                                    style={sizeInputStyle}
+                                    max="100"
+                                    value={displayPosX}
+                                    onChange={(e) => handlePositionMove(cIndex, 'X', e.target.value)}
+                                    style={{ width: '100%', accentColor: '#111827' }}
                                   />
                                 </div>
-                                {isSizeZero && (
-                                  <span style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', textAlign: 'center', marginTop: '2px' }}>
-                                    Out of Stock
-                                  </span>
-                                )}
-                                {isSizeLow && (
-                                  <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', textAlign: 'center', marginTop: '2px' }}>
-                                    Low Stock ({rawVal})
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                        {formErrors[`colorStock_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorStock_${cIndex}`]}</div>}
-                      </div>
 
-                    </div>
-                  ))}
+                                <div>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#6B7280', marginBottom: '2px' }}>
+                                    <span>Top</span>
+                                    <span>Vertical ({displayPosY}%)</span>
+                                    <span>Bottom</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min="0"
+                                    max="100"
+                                    value={displayPosY}
+                                    onChange={(e) => handlePositionMove(cIndex, 'Y', e.target.value)}
+                                    style={{ width: '100%', accentColor: '#111827' }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* LOCKED 3:4 FIXED FRAME PREVIEW */}
+                          <div>
+                            <span style={{ display: 'block', fontSize: '11px', fontWeight: '700', marginBottom: '4px', color: '#374151' }}>
+                              Locked 3:4 Frame Preview {photosList.length > 0 ? `(#${activeIdx + 1})` : ''}:
+                            </span>
+                            <div style={{ 
+                              width: '120px', 
+                              height: '160px', 
+                              backgroundColor: '#FAF8F5', 
+                              borderRadius: '8px', 
+                              overflow: 'hidden', 
+                              border: '2px solid #111827', 
+                              display: 'flex', 
+                              alignItems: 'center', 
+                              justifyContent: 'center',
+                              position: 'relative',
+                              boxShadow: '0 2px 5px rgba(0,0,0,0.1)'
+                            }}>
+                              {activePhotoObj ? (
+                                <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+                                  <img
+                                    src={activePhotoObj.url}
+                                    alt="Locked Frame preview"
+                                    style={{ 
+                                      width: '100%', 
+                                      height: '100%', 
+                                      objectFit: 'cover', 
+                                      objectPosition: `${displayPosX}% ${displayPosY}%`
+                                    }}
+                                  />
+                                </div>
+                              ) : (
+                                <span style={{ fontSize: '11px', color: '#9CA3AF', textAlign: 'center', padding: '10px' }}>No Image</span>
+                              )}
+                            </div>
+                            <span style={{ display: 'block', fontSize: '10px', color: '#059669', marginTop: '4px', fontWeight: '700', textAlign: 'center' }}>
+                              ✓ 3:4 Fixed Ratio
+                            </span>
+                          </div>
+
+                        </div>
+                        {formErrors[`colorImage_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorImage_${cIndex}`]}</div>}
+
+                        {/* SIZE STOCK QUANTITY WITH AUTOMATIC OUT OF STOCK TAG */}
+                        <div>
+                          <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', marginBottom: '8px', color: '#4B5563' }}>
+                            Stock quantities for each size in <span style={{ color: '#2563EB' }}>{colorVar.colorName || 'this color'}</span> (0 is allowed) *:
+                          </label>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
+                            {activeSizeKeys.map((size) => {
+                              const rawVal = colorVar.sizes?.[size] ?? '';
+                              const isSizeZero = rawVal !== '' && Number(rawVal) === 0;
+                              const isSizeLow = rawVal !== '' && Number(rawVal) > 0 && Number(rawVal) <= 5;
+
+                              return (
+                                <div key={size} style={{ display: 'flex', flexDirection: 'column', gap: '4px', backgroundColor: '#FFFFFF', padding: '10px 12px', borderRadius: '8px', border: isSizeZero ? '1px solid #FCA5A5' : '1px solid #D1D5DB' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                    <span style={{ fontWeight: '700', fontSize: '13px', color: '#374151' }}>{size}:</span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={rawVal}
+                                      onChange={(e) => handleColorSizeChange(cIndex, size, e.target.value)}
+                                      placeholder="0"
+                                      style={sizeInputStyle}
+                                    />
+                                  </div>
+                                  {isSizeZero && (
+                                    <span style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', textAlign: 'center', marginTop: '2px' }}>
+                                      Out of Stock
+                                    </span>
+                                  )}
+                                  {isSizeLow && (
+                                    <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: '800', textAlign: 'center', marginTop: '2px' }}>
+                                      Low Stock ({rawVal})
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {formErrors[`colorStock_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorStock_${cIndex}`]}</div>}
+                        </div>
+
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -715,7 +1049,6 @@ export default function AdminProducts({
       {/* ================= DATABASE PRODUCTS CATALOG VIEW ================= */}
       {activeTab === 'products' && (
         <div>
-          {/* TOP SWITCHER TABS: Products Catalog (Available) | Out of Stock */}
           <div style={{ display: 'flex', gap: '12px', marginBottom: '18px', flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -814,7 +1147,15 @@ export default function AdminProducts({
                   const isActuallyNew = p.isNewArrival && checkIfStillNew(p.createdAt);
                   const isExpanded = expandedProductId === p._id;
                   const firstColor = p.colors && p.colors.length > 0 ? p.colors[0] : null;
-                  const firstImage = firstColor ? firstColor.image : 'https://via.placeholder.com/150';
+                  const prodSizeKeys = getSizeSetForProduct(
+                    p.category,
+                    p.subCategory,
+                    p.name,
+                    firstColor?.sizes
+                  );
+                  const firstColorNorm = firstColor ? normalizeColorVariant(firstColor, prodSizeKeys) : null;
+                  const firstPhoto = firstColorNorm?.images?.[0];
+                  const firstImage = firstPhoto?.url || firstColor?.image || 'https://via.placeholder.com/150';
 
                   return (
                     <div key={p._id} style={{ borderBottom: '1px solid #E5E7EB', transition: 'background-color 0.2s' }}>
@@ -841,7 +1182,7 @@ export default function AdminProducts({
                                 width: '100%', 
                                 height: '100%', 
                                 objectFit: 'cover', 
-                                objectPosition: `${firstColor?.posX ?? 50}% ${firstColor?.posY ?? 0}%`
+                                objectPosition: `${firstPhoto?.posX ?? firstColor?.posX ?? 50}% ${firstPhoto?.posY ?? firstColor?.posY ?? 0}%`
                               }}
                             />
                           </div>
@@ -902,41 +1243,69 @@ export default function AdminProducts({
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '20px' }}>
                             <div style={{ flex: 1, minWidth: '280px' }}>
                               <div style={{ fontSize: '13px', fontWeight: '700', color: '#374151', marginBottom: '12px', textTransform: 'uppercase' }}>
-                                Color-wise & Size-wise Stock Breakdown
+                                Color-wise Photos & Size-wise Stock Breakdown
                               </div>
 
-                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '16px' }}>
-                                {p.colors && p.colors.map((col, idx) => (
-                                  <div key={idx} style={{ backgroundColor: '#FFFFFF', padding: '12px', borderRadius: '8px', border: '1px solid #E5E7EB', display: 'flex', gap: '10px', alignItems: 'center' }}>
-                                    <div style={{ width: '45px', height: '60px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #D1D5DB', backgroundColor: '#FAF8F5', flexShrink: 0 }}>
-                                      <img
-                                        src={col.image}
-                                        alt={col.colorName}
-                                        style={{ 
-                                          width: '100%', 
-                                          height: '100%', 
-                                          objectFit: 'cover', 
-                                          objectPosition: `${col.posX ?? 50}% ${col.posY ?? 0}%`
-                                        }}
-                                      />
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                      <div style={{ fontSize: '13px', fontWeight: '700', color: '#111827', marginBottom: '4px' }}>
-                                        🎨 {col.colorName}
-                                      </div>
-                                      <div style={{ fontSize: '11px', color: '#4B5563', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px' }}>
-                                        {['S', 'M', 'L', 'XL'].map((s) => (
-                                          <div key={s}>
-                                            {s}: <strong>{col.sizes?.[s] ?? 0}</strong>
-                                            {Number(col.sizes?.[s] ?? 0) === 0 && (
-                                              <span style={{ color: '#DC2626', fontWeight: '800', fontSize: '9px', marginLeft: '4px' }}>(Out)</span>
-                                            )}
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
+                                {p.colors && p.colors.map((col, idx) => {
+                                  const colNorm = normalizeColorVariant(col, prodSizeKeys);
+                                  return (
+                                    <div key={idx} style={{ backgroundColor: '#FFFFFF', padding: '12px', borderRadius: '8px', border: '1px solid #E5E7EB', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                                        <div style={{ width: '45px', height: '60px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #D1D5DB', backgroundColor: '#FAF8F5', flexShrink: 0 }}>
+                                          <img
+                                            src={colNorm.images[0]?.url || col.image}
+                                            alt={col.colorName}
+                                            style={{ 
+                                              width: '100%', 
+                                              height: '100%', 
+                                              objectFit: 'cover', 
+                                              objectPosition: `${colNorm.images[0]?.posX ?? col.posX ?? 50}% ${colNorm.images[0]?.posY ?? col.posY ?? 0}%`
+                                            }}
+                                          />
+                                        </div>
+                                        <div style={{ flex: 1 }}>
+                                          <div style={{ fontSize: '13px', fontWeight: '700', color: '#111827', marginBottom: '4px' }}>
+                                            🎨 {col.colorName} ({colNorm.images.length} {colNorm.images.length === 1 ? 'photo' : 'photos'})
                                           </div>
-                                        ))}
+                                          <div style={{ fontSize: '11px', color: '#4B5563', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px' }}>
+                                            {prodSizeKeys.map((s) => {
+                                              const qty = col.sizes?.[s] ?? 0;
+                                              return (
+                                                <div key={s}>
+                                                  {s}: <strong>{qty}</strong>
+                                                  {Number(qty) === 0 && (
+                                                    <span style={{ color: '#DC2626', fontWeight: '800', fontSize: '9px', marginLeft: '4px' }}>(Out)</span>
+                                                  )}
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
                                       </div>
+
+                                      {colNorm.images.length > 1 && (
+                                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #F3F4F6' }}>
+                                          {colNorm.images.map((ph, phIdx) => (
+                                            <img
+                                              key={phIdx}
+                                              src={ph.url}
+                                              alt={`${col.colorName} ${phIdx + 1}`}
+                                              style={{
+                                                width: '32px',
+                                                height: '42px',
+                                                objectFit: 'cover',
+                                                objectPosition: `${ph.posX ?? 50}% ${ph.posY ?? 0}%`,
+                                                borderRadius: '4px',
+                                                border: '1px solid #E5E7EB'
+                                              }}
+                                            />
+                                          ))}
+                                        </div>
+                                      )}
                                     </div>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             </div>
 
