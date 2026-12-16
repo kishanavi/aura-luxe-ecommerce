@@ -15,8 +15,10 @@ const app = express();
 // Allowed Origins (Local dev + Live frontend)
 const allowedOrigins = [
   'http://localhost:5173',
+  'https://aura-luxe-ecommerce-omega.vercel.app',
   'https://demo-ecommerce.navicode.cloud',
-];
+  process.env.FRONTEND_URL,
+].filter(Boolean);
 
 // Middleware
 app.use(
