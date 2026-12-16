@@ -1,8 +1,10 @@
 // components/AdminCouponsDelivery.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 
 export const COUPONS_STORAGE_KEY = 'store_coupons_list';
 export const DELIVERY_STORAGE_KEY = 'store_delivery_settings';
+const API_BASE_URL =
+  import.meta.env?.VITE_API_URL || 'http://localhost:5000';
 
 export const DEFAULT_DELIVERY_SETTINGS = {
   flatRate: 450,
@@ -49,6 +51,12 @@ export default function AdminCouponsDelivery() {
   const [showOnBanner, setShowOnBanner] = useState(true);
   const [couponMessage, setCouponMessage] = useState('');
   const [couponError, setCouponError] = useState('');
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+
+  const [couponSearch, setCouponSearch] = useState('');
+  const [couponStatusFilter, setCouponStatusFilter] = useState('ALL');
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [deliverySettings, setDeliverySettings] = useState(() =>
     readStoredDelivery()
@@ -86,7 +94,7 @@ export default function AdminCouponsDelivery() {
     if (couponTimerRef.current) clearTimeout(couponTimerRef.current);
     couponTimerRef.current = setTimeout(() => {
       setCouponMessage('');
-    }, 3000);
+    }, 4000);
   };
 
   const showTimedDeliveryMessage = (msg) => {
@@ -97,7 +105,24 @@ export default function AdminCouponsDelivery() {
     }, 3000);
   };
 
-  const handleAddCoupon = (e) => {
+  const notifySubscribersAboutCoupon = async (couponData) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/newsletter/send-coupon`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(couponData),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.sentCount > 0) {
+        return ` & emailed ${data.sentCount} subscriber(s).`;
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  };
+
+  const handleAddCoupon = async (e) => {
     e.preventDefault();
     setCouponMessage('');
     setCouponError('');
@@ -143,7 +168,14 @@ export default function AdminCouponsDelivery() {
     setMinOrderAmount('0');
     setExpiryDate('');
     setShowOnBanner(true);
-    showTimedCouponMessage(`Coupon "${cleanCode}" saved successfully.`);
+
+    setIsSendingEmail(true);
+    const emailSuffix = await notifySubscribersAboutCoupon(newCoupon);
+    setIsSendingEmail(false);
+
+    showTimedCouponMessage(
+      `Coupon "${cleanCode}" saved successfully${emailSuffix}`
+    );
   };
 
   const handleToggleCouponActive = (id) => {
@@ -193,57 +225,106 @@ export default function AdminCouponsDelivery() {
     }
   };
 
+  const filteredCoupons = useMemo(() => {
+    const q = couponSearch.trim().toLowerCase();
+    return coupons.filter((item) => {
+      if (couponStatusFilter === 'ACTIVE' && !item.isActive) return false;
+      if (couponStatusFilter === 'INACTIVE' && item.isActive) return false;
+      if (couponStatusFilter === 'BANNER' && !item.showOnBanner) return false;
+
+      if (!q) return true;
+      return (
+        String(item.code || '').toLowerCase().includes(q) ||
+        String(item.discountType || '').toLowerCase().includes(q) ||
+        String(item.expiryDate || '').toLowerCase().includes(q)
+      );
+    });
+  }, [coupons, couponSearch, couponStatusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [couponSearch, couponStatusFilter, rowsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCoupons.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedCoupons = useMemo(() => {
+    const startIdx = (safePage - 1) * rowsPerPage;
+    return filteredCoupons.slice(startIdx, startIdx + rowsPerPage);
+  }, [filteredCoupons, safePage, rowsPerPage]);
+
   const cardStyle = {
     backgroundColor: '#FFFFFF',
     border: '1px solid #E5E7EB',
     borderRadius: '10px',
     padding: '24px',
     marginBottom: '24px',
-    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.03)',
+    fontFamily: 'sans-serif',
+    color: '#111827',
+    boxSizing: 'border-box',
   };
 
   const labelStyle = {
     display: 'block',
-    fontSize: '13px',
+    fontSize: '12.5px',
     fontWeight: '600',
-    color: '#1F2937',
+    color: '#374151',
     marginBottom: '6px',
   };
 
   const inputStyle = {
     width: '100%',
-    padding: '10px 12px',
+    padding: '9px 12px',
     border: '1px solid #D1D5DB',
     borderRadius: '6px',
-    fontSize: '14px',
+    fontSize: '13.5px',
     color: '#111827',
     backgroundColor: '#FFFFFF',
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
+
+  const pillInputStyle = {
+    padding: '8px 14px',
+    border: '1px solid #D1D5DB',
+    borderRadius: '999px',
+    fontSize: '13px',
+    color: '#111827',
+    backgroundColor: '#FFFFFF',
+    outline: 'none',
     boxSizing: 'border-box',
   };
 
   return (
     <div>
-      {/* 1. COUPON MANAGEMENT FORM */}
+      {/* 1. COUPON MANAGEMENT CARD */}
       <section style={cardStyle}>
-        <h2
+        <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: '26px', fontWeight: '800', color: '#111827' }}>
+            Coupon Management
+          </h2>
+          <p style={{ margin: 0, fontSize: '13.5px', color: '#6B7280' }}>
+            Total Coupons ({coupons.length}) • Create discount promo codes, notify subscribers, and manage active status.
+          </p>
+        </div>
+
+        {/* Create Coupon Form */}
+        <form
+          onSubmit={handleAddCoupon}
           style={{
-            margin: '0 0 6px',
-            fontSize: '20px',
-            fontWeight: '700',
-            color: '#111827',
+            backgroundColor: '#F9FAFB',
+            border: '1px solid #E5E7EB',
+            borderRadius: '8px',
+            padding: '18px',
+            marginBottom: '22px',
           }}
         >
-          Coupon Management
-        </h2>
-        
-
-        <form onSubmit={handleAddCoupon}>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '16px',
-              marginBottom: '16px',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: '14px',
+              marginBottom: '14px',
             }}
           >
             <div>
@@ -315,7 +396,6 @@ export default function AdminCouponsDelivery() {
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: '14px',
-              paddingTop: '6px',
             }}
           >
             <label
@@ -323,7 +403,7 @@ export default function AdminCouponsDelivery() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
-                fontSize: '13.5px',
+                fontSize: '13px',
                 fontWeight: '600',
                 color: '#1F2937',
                 cursor: 'pointer',
@@ -333,24 +413,27 @@ export default function AdminCouponsDelivery() {
                 type="checkbox"
                 checked={showOnBanner}
                 onChange={(e) => setShowOnBanner(e.target.checked)}
+                style={{ accentColor: '#243447' }}
               />
               <span>Show this coupon offer on Website / Home Banner</span>
             </label>
 
             <button
               type="submit"
+              disabled={isSendingEmail}
               style={{
-                backgroundColor: '#1E1E1E',
+                backgroundColor: '#243447',
                 color: '#FFFFFF',
                 border: 'none',
-                borderRadius: '6px',
-                padding: '11px 22px',
+                borderRadius: '8px',
+                padding: '9px 18px',
                 fontSize: '13px',
                 fontWeight: '700',
-                cursor: 'pointer',
+                cursor: isSendingEmail ? 'not-allowed' : 'pointer',
+                opacity: isSendingEmail ? 0.7 : 1,
               }}
             >
-              Save Coupon
+              {isSendingEmail ? 'Saving & Notifying...' : '+ Save Coupon'}
             </button>
           </div>
 
@@ -360,133 +443,294 @@ export default function AdminCouponsDelivery() {
             </div>
           )}
           {couponMessage && (
-            <div style={{ color: '#059669', fontSize: '13px', marginTop: '12px', fontWeight: '600' }}>
+            <div style={{ color: '#166534', fontSize: '13px', marginTop: '12px', fontWeight: '600' }}>
               {couponMessage}
             </div>
           )}
         </form>
 
-        {/* Saved Coupons List */}
-        <div style={{ marginTop: '24px', borderTop: '1px solid #E5E7EB', paddingTop: '18px' }}>
-          <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: '700', color: '#111827' }}>
-            Saved Coupons ({coupons.length})
-          </h3>
-
-          {coupons.length === 0 ? (
-            <p style={{ margin: 0, fontSize: '13.5px', color: '#6B7280' }}>
-              No coupons added yet.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {coupons.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                    padding: '12px 14px',
-                    border: '1px solid #E5E7EB',
-                    borderRadius: '8px',
-                    backgroundColor: '#F9FAFB',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '14px', fontWeight: '700', color: '#111827' }}>
-                      {item.code}{' '}
-                      <span
-                        style={{
-                          marginLeft: '8px',
-                          fontSize: '11px',
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          backgroundColor: item.isActive ? '#DCFCE7' : '#FEE2E2',
-                          color: item.isActive ? '#166534' : '#991B1B',
-                        }}
-                      >
-                        {item.isActive ? 'Active' : 'Inactive'}
-                      </span>
-                      {item.showOnBanner && (
-                        <span
-                          style={{
-                            marginLeft: '6px',
-                            fontSize: '11px',
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            backgroundColor: '#DBEAFE',
-                            color: '#1E40AF',
-                          }}
-                        >
-                          Banner
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ fontSize: '12.5px', color: '#4B5563', marginTop: '4px' }}>
-                      Discount:{' '}
-                      {item.discountType === 'percentage'
-                        ? `${item.discountValue}%`
-                        : `LKR ${item.discountValue}`}{' '}
-                      | Min Order: LKR {item.minOrderAmount || 0}
-                      {item.expiryDate ? ` | Expires: ${item.expiryDate}` : ' | No Expiry'}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleCouponActive(item.id)}
-                      style={{
-                        padding: '6px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '5px',
-                        border: '1px solid #D1D5DB',
-                        backgroundColor: '#FFFFFF',
-                        color: '#111827',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {item.isActive ? 'Disable' : 'Enable'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCoupon(item.id)}
-                      style={{
-                        padding: '6px 12px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        borderRadius: '5px',
-                        border: 'none',
-                        backgroundColor: '#DC2626',
-                        color: '#FFFFFF',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 2. DELIVERY CHARGE & FREE SHIPPING LIMIT FORM */}
-      <section style={cardStyle}>
-        <h2
+        {/* Search & Filter Toolbar */}
+        <div
           style={{
-            margin: '0 0 6px',
-            fontSize: '20px',
-            fontWeight: '700',
-            color: '#111827',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            marginBottom: '16px',
           }}
         >
-          Delivery Charge & Free Shipping Settings
-        </h2>
-      
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', flex: '1 1 320px' }}>
+            <input
+              type="text"
+              value={couponSearch}
+              onChange={(e) => setCouponSearch(e.target.value)}
+              placeholder="🔍 Search coupon code or expiry date..."
+              style={{
+                ...pillInputStyle,
+                minWidth: '210px',
+                flex: '1 1 220px',
+              }}
+            />
+
+            <select
+              value={couponStatusFilter}
+              onChange={(e) => setCouponStatusFilter(e.target.value)}
+              style={{
+                ...pillInputStyle,
+                color: '#374151',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              <option value="ALL">Filter: All ({coupons.length})</option>
+              <option value="ACTIVE">Active Only</option>
+              <option value="INACTIVE">Inactive Only</option>
+              <option value="BANNER">On Banner</option>
+            </select>
+          </div>
+
+          <div style={{ fontSize: '13px', color: '#4B5563', fontWeight: '600' }}>
+            Showing {filteredCoupons.length} of {coupons.length} coupons
+          </div>
+        </div>
+
+        {/* Saved Coupons Table */}
+        {paginatedCoupons.length === 0 ? (
+          <div
+            style={{
+              padding: '32px 16px',
+              textAlign: 'center',
+              color: '#6B7280',
+              fontSize: '14px',
+              border: '1px dashed #D1D5DB',
+              borderRadius: '8px',
+            }}
+          >
+            {coupons.length === 0
+              ? 'No coupons added yet.'
+              : 'No matching coupons found.'}
+          </div>
+        ) : (
+          <>
+            <div
+              style={{
+                overflowX: 'auto',
+                borderRadius: '8px',
+                border: '1px solid #E5E7EB',
+              }}
+            >
+              <table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  backgroundColor: '#FFFFFF',
+                  fontSize: '13px',
+                }}
+              >
+                <thead>
+                  <tr
+                    style={{
+                      backgroundColor: '#243447',
+                      color: '#FFFFFF',
+                      textAlign: 'left',
+                      fontSize: '12.5px',
+                    }}
+                  >
+                    <th style={{ padding: '12px 14px', fontWeight: '700' }}>Coupon Code</th>
+                    <th style={{ padding: '12px 14px', fontWeight: '700' }}>Discount</th>
+                    <th style={{ padding: '12px 14px', fontWeight: '700' }}>Min Order</th>
+                    <th style={{ padding: '12px 14px', fontWeight: '700' }}>Expiry</th>
+                    <th style={{ padding: '12px 14px', fontWeight: '700' }}>Status & Banner</th>
+                    <th style={{ padding: '12px 14px', fontWeight: '700', textAlign: 'right' }}>
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {paginatedCoupons.map((item) => (
+                    <tr
+                      key={item.id}
+                      style={{
+                        borderBottom: '1px solid #E5E7EB',
+                        backgroundColor: '#FFFFFF',
+                        verticalAlign: 'middle',
+                      }}
+                    >
+                      <td style={{ padding: '12px 14px', fontWeight: '700', color: '#111827', whiteSpace: 'nowrap' }}>
+                        {item.code}
+                      </td>
+                      <td style={{ padding: '12px 14px', fontWeight: '600', color: '#111827', whiteSpace: 'nowrap' }}>
+                        {item.discountType === 'percentage'
+                          ? `${item.discountValue}%`
+                          : `LKR ${item.discountValue}`}
+                      </td>
+                      <td style={{ padding: '12px 14px', color: '#374151', whiteSpace: 'nowrap' }}>
+                        LKR {item.minOrderAmount || 0}
+                      </td>
+                      <td style={{ padding: '12px 14px', color: '#4B5563', whiteSpace: 'nowrap' }}>
+                        {item.expiryDate || 'No Expiry'}
+                      </td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              fontSize: '11.5px',
+                              fontWeight: '700',
+                              padding: '3px 9px',
+                              borderRadius: '999px',
+                              backgroundColor: item.isActive ? '#DCFCE7' : '#FEE2E2',
+                              color: item.isActive ? '#166534' : '#991B1B',
+                            }}
+                          >
+                            {item.isActive ? 'Active' : 'Inactive'}
+                          </span>
+
+                          {item.showOnBanner && (
+                            <span
+                              style={{
+                                fontSize: '11.5px',
+                                fontWeight: '700',
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                                backgroundColor: '#DBEAFE',
+                                color: '#1E40AF',
+                              }}
+                            >
+                              Banner
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ padding: '12px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCouponActive(item.id)}
+                            style={{
+                              padding: '6px 11px',
+                              fontSize: '12px',
+                              fontWeight: '600',
+                              borderRadius: '6px',
+                              border: '1px solid #D1D5DB',
+                              backgroundColor: '#FFFFFF',
+                              color: '#111827',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {item.isActive ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCoupon(item.id)}
+                            style={{
+                              padding: '6px 11px',
+                              fontSize: '12px',
+                              fontWeight: '600',
+                              borderRadius: '6px',
+                              border: '1px solid #FCA5A5',
+                              backgroundColor: '#FEE2E2',
+                              color: '#991B1B',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Bottom Pagination Bar */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+                marginTop: '14px',
+                fontSize: '13px',
+                color: '#4B5563',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>Rows per page</span>
+                <select
+                  value={rowsPerPage}
+                  onChange={(e) => setRowsPerPage(Number(e.target.value))}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #D1D5DB',
+                    backgroundColor: '#FFFFFF',
+                    color: '#111827',
+                    fontWeight: '600',
+                  }}
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                </select>
+                <span>of {filteredCoupons.length} rows</span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #D1D5DB',
+                    backgroundColor: '#FFFFFF',
+                    color: '#111827',
+                    cursor: safePage <= 1 ? 'not-allowed' : 'pointer',
+                    opacity: safePage <= 1 ? 0.5 : 1,
+                  }}
+                >
+                  ‹
+                </button>
+                <span style={{ padding: '0 6px', fontWeight: '700', color: '#111827' }}>
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #D1D5DB',
+                    backgroundColor: '#FFFFFF',
+                    color: '#111827',
+                    cursor: safePage >= totalPages ? 'not-allowed' : 'pointer',
+                    opacity: safePage >= totalPages ? 0.5 : 1,
+                  }}
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 2. DELIVERY CHARGE & FREE SHIPPING LIMIT CARD */}
+      <section style={cardStyle}>
+        <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: '24px', fontWeight: '800', color: '#111827' }}>
+            Delivery Charge & Free Shipping Settings
+          </h2>
+          <p style={{ margin: 0, fontSize: '13.5px', color: '#6B7280' }}>
+            Active: <strong>Flat Rate LKR {deliverySettings.flatRate}</strong> • <strong>Free above LKR {deliverySettings.freeShippingThreshold}</strong>
+          </p>
+        </div>
 
         <form onSubmit={handleSaveDeliverySettings}>
           <div
@@ -541,11 +785,11 @@ export default function AdminCouponsDelivery() {
             <button
               type="submit"
               style={{
-                backgroundColor: '#1E1E1E',
+                backgroundColor: '#243447',
                 color: '#FFFFFF',
                 border: 'none',
-                borderRadius: '6px',
-                padding: '11px 22px',
+                borderRadius: '8px',
+                padding: '9px 20px',
                 fontSize: '13px',
                 fontWeight: '700',
                 cursor: 'pointer',
@@ -561,7 +805,7 @@ export default function AdminCouponsDelivery() {
             </div>
           )}
           {deliveryMessage && (
-            <div style={{ color: '#059669', fontSize: '13px', marginTop: '12px', fontWeight: '600' }}>
+            <div style={{ color: '#166534', fontSize: '13px', marginTop: '12px', fontWeight: '600' }}>
               {deliveryMessage}
             </div>
           )}

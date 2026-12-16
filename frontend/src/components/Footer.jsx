@@ -2,12 +2,17 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
+const API_BASE_URL =
+  import.meta.env?.VITE_API_URL || 'http://localhost:5000';
+
 export default function Footer() {
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -24,11 +29,37 @@ export default function Footer() {
     return '1.35fr 1fr 1fr 1.35fr';
   };
 
-  const handleSubscribe = (e) => {
+  const handleSubscribe = async (e) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setSubscribed(true);
-    setEmail('');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || submitting) return;
+
+    setSubmitting(true);
+    setStatusMessage('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/newsletter/subscribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok) {
+        setSubscribed(true);
+        setStatusMessage(data.message || 'Subscribed successfully!');
+        setEmail('');
+      } else {
+        setSubscribed(false);
+        setStatusMessage(data.message || 'Could not subscribe. Please try again.');
+      }
+    } catch {
+      setSubscribed(false);
+      setStatusMessage('Cannot connect to server. Check if backend is running.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -115,11 +146,11 @@ export default function Footer() {
               fontSize: '13px',
             }}
           >
-            <li><Link to="/men" style={{ color: '#A3A3A3', textDecoration: 'none' }}>Men Collection</Link></li>
-            <li><Link to="/women" style={{ color: '#A3A3A3', textDecoration: 'none' }}>Women Collection</Link></li>
-            <li><Link to="/category/shirts" style={{ color: '#A3A3A3', textDecoration: 'none' }}>Shirts</Link></li>
-            <li><Link to="/category/crop-tops" style={{ color: '#A3A3A3', textDecoration: 'none' }}>Crop Tops</Link></li>
-            <li><Link to="/account" style={{ color: '#A3A3A3', textDecoration: 'none' }}>My Account</Link></li>
+            <li><Link to="/men" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Men Collection</Link></li>
+            <li><Link to="/women" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Women Collection</Link></li>
+            <li><Link to="/category/shirts" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Shirts</Link></li>
+            <li><Link to="/category/crop-tops" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Crop Tops</Link></li>
+            <li><Link to="/account" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>My Account</Link></li>
           </ul>
         </div>
 
@@ -149,10 +180,10 @@ export default function Footer() {
               fontSize: '13px',
             }}
           >
-            <li><span style={{ color: '#A3A3A3' }}>Local Delivery Info</span></li>
-            <li><span style={{ color: '#A3A3A3' }}>Returns & Exchanges</span></li>
-            <li><span style={{ color: '#A3A3A3' }}>Privacy Policy</span></li>
-            <li><span style={{ color: '#A3A3A3' }}>Terms of Service</span></li>
+            <li><Link to="/delivery-info" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Local Delivery Info</Link></li>
+            <li><Link to="/returns-exchanges" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Returns & Exchanges</Link></li>
+            <li><Link to="/privacy-policy" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Privacy Policy</Link></li>
+            <li><Link to="/terms-of-service" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ color: '#A3A3A3', textDecoration: 'none' }}>Terms of Service</Link></li>
           </ul>
         </div>
 
@@ -196,7 +227,7 @@ export default function Footer() {
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
-                if (subscribed) setSubscribed(false);
+                if (statusMessage) setStatusMessage('');
               }}
               placeholder="Enter your email"
               style={{
@@ -214,6 +245,7 @@ export default function Footer() {
             />
             <button
               type="submit"
+              disabled={submitting}
               style={{
                 backgroundColor: '#FFFFFF',
                 color: '#111111',
@@ -222,16 +254,24 @@ export default function Footer() {
                 borderRadius: '4px',
                 fontWeight: '700',
                 fontSize: '13px',
-                cursor: 'pointer',
+                cursor: submitting ? 'not-allowed' : 'pointer',
                 flexShrink: 0,
+                opacity: submitting ? 0.7 : 1,
               }}
             >
-              Join
+              {submitting ? 'Joining...' : 'Join'}
             </button>
           </form>
-          {subscribed && (
-            <p style={{ fontSize: '12px', color: '#4ADE80', marginTop: '8px', marginBottom: 0 }}>
-              Subscribed successfully!
+          {statusMessage && (
+            <p
+              style={{
+                fontSize: '12px',
+                color: subscribed ? '#4ADE80' : '#F87171',
+                marginTop: '8px',
+                marginBottom: 0,
+              }}
+            >
+              {statusMessage}
             </p>
           )}
         </div>

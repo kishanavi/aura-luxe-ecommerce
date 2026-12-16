@@ -1,6 +1,6 @@
-// components/ProductDetail.jsx
 import React, { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
+import API from '../services/api';
 
 const LETTER_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
 const NUMBER_SIZES = ['30', '32', '34', '36', '38', '40'];
@@ -10,7 +10,6 @@ const isNumberSizeProduct = (prod) => {
   const sub = String(prod.subCategory || '').toLowerCase();
   const prodName = String(prod.name || '').toLowerCase();
 
-  // Dress, Frock, Top, Shirt, Hoodie போன்றவை வந்தால் Letter size தான்
   const isUpperOrDress =
     sub.includes('dress') ||
     sub.includes('frock') ||
@@ -62,7 +61,6 @@ const getProductAvailableSizes = (prod) => {
     });
   }
 
-  // Database-இல் sizes keys இருந்தால் அவற்றை வரிசையாகக் காட்டும்; இல்லையென்றால் default validSet காட்டும்
   if (keys.length > 0) {
     return validSet.filter((sz) => keys.includes(sz));
   }
@@ -95,6 +93,12 @@ export default function ProductDetail({
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
 
+  const [productReviews, setProductReviews] = useState([]);
+  const [reviewStats, setReviewStats] = useState({
+    averageRating: 0,
+    reviewCount: 0,
+  });
+
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', handleResize);
@@ -104,7 +108,33 @@ export default function ProductDetail({
   const isMobile = windowWidth < 640;
   const isMidSize = windowWidth >= 640 && windowWidth < 1100;
 
-  // ஒவ்வொரு கலரிலும் உள்ள எல்லாப் போட்டோக்களையும் [{ url, posX, posY, colorIdx, colorName }] வடிவில் எடுக்கும் helper
+  const prodId = product?._id || product?.id;
+
+  useEffect(() => {
+    if (!prodId) return;
+    let active = true;
+
+    const loadReviews = async () => {
+      try {
+        const res = await API.get(`/reviews/product/${prodId}`);
+        if (!active) return;
+        const data = res.data || {};
+        setProductReviews(Array.isArray(data.reviews) ? data.reviews : []);
+        setReviewStats({
+          averageRating: Number(data.averageRating || 0),
+          reviewCount: Number(data.reviewCount || 0),
+        });
+      } catch (err) {
+        console.error('Error loading product reviews:', err);
+      }
+    };
+
+    loadReviews();
+    return () => {
+      active = false;
+    };
+  }, [prodId]);
+
   const getColorPhotos = (colorObj, colorIdx = 0) => {
     if (!colorObj) return [];
     const fallbackX = colorObj.posX ?? 50;
@@ -148,47 +178,66 @@ export default function ProductDetail({
     return [];
   };
 
-  const checkStockAvailability = (colorObj, size) => {
-    if (!colorObj) return false;
+  const getAvailableStockForSelection = (colorObj, size) => {
+    if (!product) return 0;
 
-    if (colorObj.sizes && !Array.isArray(colorObj.sizes) && typeof colorObj.sizes === 'object') {
-      const sizeKey = Object.keys(colorObj.sizes).find(
-        (k) => String(k).toUpperCase() === String(size).toUpperCase()
-      );
-      if (sizeKey !== undefined) {
-        return Number(colorObj.sizes[sizeKey]) > 0;
+    if (colorObj) {
+      if (colorObj.sizes && !Array.isArray(colorObj.sizes) && typeof colorObj.sizes === 'object') {
+        const sizeKey = Object.keys(colorObj.sizes).find(
+          (k) => String(k).toUpperCase() === String(size).toUpperCase()
+        );
+        if (sizeKey !== undefined) {
+          return Math.max(0, Number(colorObj.sizes[sizeKey]) || 0);
+        }
+      }
+
+      if (Array.isArray(colorObj.sizes)) {
+        const foundSize = colorObj.sizes.find(
+          (s) => String(s.size || s.name || '').toUpperCase() === String(size).toUpperCase()
+        );
+        if (foundSize) {
+          const qty = foundSize.stock ?? foundSize.quantity ?? foundSize.qty ?? 0;
+          return Math.max(0, Number(qty) || 0);
+        }
+      }
+
+      if (Array.isArray(product.variants)) {
+        const variant = product.variants.find(
+          (v) =>
+            (v.color === colorObj.colorName || v.colorName === colorObj.colorName) &&
+            String(v.size || '').toUpperCase() === String(size).toUpperCase()
+        );
+        if (variant) {
+          const qty = variant.stock ?? variant.quantity ?? 0;
+          return Math.max(0, Number(qty) || 0);
+        }
+      }
+
+      if (colorObj.stock !== undefined) {
+        return Math.max(0, Number(colorObj.stock) || 0);
+      }
+      if (colorObj.quantity !== undefined) {
+        return Math.max(0, Number(colorObj.quantity) || 0);
       }
     }
 
-    if (Array.isArray(colorObj.sizes)) {
-      const foundSize = colorObj.sizes.find(
-        (s) => String(s.size || s.name || '').toUpperCase() === String(size).toUpperCase()
-      );
-      if (foundSize) {
-        const qty = foundSize.stock ?? foundSize.quantity ?? foundSize.qty ?? 0;
-        return Number(qty) > 0;
-      }
-    }
-
-    if (Array.isArray(product?.variants)) {
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
       const variant = product.variants.find(
-        (v) =>
-          (v.color === colorObj.colorName || v.colorName === colorObj.colorName) &&
-          String(v.size || '').toUpperCase() === String(size).toUpperCase()
+        (v) => String(v.size || '').toUpperCase() === String(size).toUpperCase()
       );
       if (variant) {
-        const qty = variant.stock ?? variant.quantity ?? 0;
-        return Number(qty) > 0;
+        return Math.max(0, Number(variant.stock ?? variant.quantity ?? 0) || 0);
       }
     }
 
-    if (colorObj.stock !== undefined) return Number(colorObj.stock) > 0;
-    if (colorObj.quantity !== undefined) return Number(colorObj.quantity) > 0;
-
-    return true;
+    return Math.max(0, Number(product.stock ?? product.quantity ?? 0) || 0);
   };
 
-  // எல்லா கலர்கள் மற்றும் எல்லா சைஸ்களிலும் மொத்த ஸ்டாக் எவ்வளவு என்று கணக்கிடும் ஃபங்ஷன்
+  const checkStockAvailability = (colorObj, size) => {
+    if (!colorObj) return false;
+    return getAvailableStockForSelection(colorObj, size) > 0;
+  };
+
   const getTotalProductStock = (prod) => {
     if (!prod) return 0;
 
@@ -229,13 +278,33 @@ export default function ProductDetail({
       ? product.colors.some((col) => checkStockAvailability(col, selectedSize))
       : !isFullyOutOfStock;
 
+  const currentColorForStock =
+    Array.isArray(product?.colors) && product.colors.length > 0
+      ? product.colors[selectedColorIdx]
+      : null;
+
+  const maxAvailableStock = product
+    ? getAvailableStockForSelection(currentColorForStock, selectedSize)
+    : 0;
+
   const isCurrentSelectionAvailable =
     Array.isArray(product?.colors) && product.colors.length > 0
-      ? checkStockAvailability(product.colors[selectedColorIdx], selectedSize)
-      : !isFullyOutOfStock;
+      ? maxAvailableStock > 0
+      : !isFullyOutOfStock && maxAvailableStock > 0;
 
   const isAddToCartDisabled =
-    isFullyOutOfStock || !hasAnyColorForSelectedSize || !isCurrentSelectionAvailable;
+    isFullyOutOfStock ||
+    !hasAnyColorForSelectedSize ||
+    !isCurrentSelectionAvailable ||
+    maxAvailableStock <= 0;
+
+  useEffect(() => {
+    if (maxAvailableStock <= 0) {
+      setQuantity(1);
+      return;
+    }
+    setQuantity((prevQty) => Math.max(1, Math.min(prevQty, maxAvailableStock)));
+  }, [selectedSize, selectedColorIdx, maxAvailableStock]);
 
   useEffect(() => {
     if (product && product.colors && product.colors.length > 0) {
@@ -279,6 +348,7 @@ export default function ProductDetail({
 
       setSelectedSize(defaultSize);
       setSelectedColorIdx(0);
+      setQuantity(1);
       setHasUserSelectedOption(false);
       setPreviewImg(initialImg);
       setPreviewPos(
@@ -314,6 +384,9 @@ export default function ProductDetail({
   const colorsList = product.colors || [];
   const currentVariant = colorsList[selectedColorIdx] || colorsList[0] || {};
   const currentPhotos = getColorPhotos(currentVariant, selectedColorIdx);
+  const safeQuantity =
+    maxAvailableStock > 0 ? Math.max(1, Math.min(quantity, maxAvailableStock)) : 1;
+  const isPlusDisabled = isAddToCartDisabled || safeQuantity >= maxAvailableStock;
 
   const thumbnailPhotos = (() => {
     const allPhotos = [];
@@ -381,7 +454,6 @@ export default function ProductDetail({
     ? `${categorySlug}/${String(product.subCategory).trim().toLowerCase().replace(/\s+/g, '-')}`
     : null;
 
-  const prodId = product._id || product.id;
   const activeColorName = currentVariant.colorName || 'Default';
   const currentWishlistKey = `${prodId}_${
     hasUserSelectedOption ? `${activeColorName}_${selectedSize}` : 'no-options'
@@ -420,7 +492,7 @@ export default function ProductDetail({
       selectedColor: hasUserSelectedOption ? activeColorName : null,
       availableSizes: productSizes,
       colors: colorsList,
-      quantity,
+      quantity: safeQuantity,
     });
   };
 
@@ -430,6 +502,7 @@ export default function ProductDetail({
     const y = ((e.clientY - top) / height) * 100;
     setMousePos({ x, y });
   };
+
 
   return (
     <div
@@ -528,7 +601,7 @@ export default function ProductDetail({
             alignItems: 'start',
           }}
         >
-          {/* இடதுபக்க படம் - 3:4 Fixed Ratio Standard Frame (Customer View) */}
+          {/* இடதுபக்க படம் */}
           <div
             style={{
               width: '100%',
@@ -689,12 +762,33 @@ export default function ProductDetail({
                 fontSize: isMobile ? '24px' : isMidSize ? '26px' : '30px',
                 fontWeight: '700',
                 color: '#1E1E1E',
-                marginBottom: '15px',
+                marginBottom: '10px',
                 letterSpacing: '-0.5px',
               }}
             >
               {product.name}
             </h1>
+
+            {reviewStats.reviewCount > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginBottom: '14px',
+                  fontSize: '14px',
+                  color: '#374151',
+                  fontWeight: '600',
+                }}
+              >
+                <span style={{ color: '#F59E0B', fontSize: '16px' }}>★</span>
+                <span>{reviewStats.averageRating}</span>
+                <span style={{ color: '#6B7280', fontWeight: '400' }}>
+                  ({reviewStats.reviewCount}{' '}
+                  {reviewStats.reviewCount === 1 ? 'review' : 'reviews'})
+                </span>
+              </div>
+            )}
 
             <div
               style={{
@@ -723,7 +817,7 @@ export default function ProductDetail({
               )}
             </div>
 
-            {/* சைஸ் தேர்வு பகுதி (S..XXL அல்லது 30..40) */}
+            {/* சைஸ் தேர்வு பகுதி */}
             <div style={{ marginBottom: '25px' }}>
               <label
                 style={{
@@ -882,16 +976,20 @@ export default function ProductDetail({
               >
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  disabled={isAddToCartDisabled}
+                  onClick={() =>
+                    setQuantity((q) => Math.max(1, Math.min(q - 1, maxAvailableStock || 1)))
+                  }
+                  disabled={isAddToCartDisabled || safeQuantity <= 1}
                   style={{
                     padding: '0 14px',
                     border: 'none',
                     background: '#F5F2EC',
-                    cursor: isAddToCartDisabled ? 'not-allowed' : 'pointer',
+                    cursor:
+                      isAddToCartDisabled || safeQuantity <= 1 ? 'not-allowed' : 'pointer',
                     fontSize: '18px',
                     fontWeight: '600',
                     color: '#000',
+                    opacity: isAddToCartDisabled || safeQuantity <= 1 ? 0.5 : 1,
                   }}
                 >
                   -
@@ -906,20 +1004,26 @@ export default function ProductDetail({
                     color: '#000',
                   }}
                 >
-                  {quantity}
+                  {safeQuantity}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => q + 1)}
-                  disabled={isAddToCartDisabled}
+                  onClick={() =>
+                    setQuantity((q) => {
+                      const base = Math.max(1, Math.min(q, maxAvailableStock || 1));
+                      return Math.min(base + 1, maxAvailableStock || 1);
+                    })
+                  }
+                  disabled={isPlusDisabled}
                   style={{
                     padding: '0 14px',
                     border: 'none',
                     background: '#F5F2EC',
-                    cursor: isAddToCartDisabled ? 'not-allowed' : 'pointer',
+                    cursor: isPlusDisabled ? 'not-allowed' : 'pointer',
                     fontSize: '18px',
                     fontWeight: '600',
                     color: '#000',
+                    opacity: isPlusDisabled ? 0.5 : 1,
                   }}
                 >
                   +
@@ -931,6 +1035,7 @@ export default function ProductDetail({
                 disabled={isAddToCartDisabled}
                 onClick={() => {
                   if (isAddToCartDisabled || typeof onAddToCart !== 'function') return;
+                  const finalQty = Math.max(1, Math.min(safeQuantity, maxAvailableStock));
                   onAddToCart({
                     productId: prodId,
                     name: product.name,
@@ -940,7 +1045,8 @@ export default function ProductDetail({
                     image: displayedImage,
                     colorName: activeColorName,
                     size: selectedSize,
-                    quantity,
+                    quantity: finalQty,
+                    maxStock: maxAvailableStock,
                   });
                 }}
                 style={{
@@ -1025,6 +1131,150 @@ export default function ProductDetail({
                 'Crafted with precision and premium quality fabric, designed to give you both unmatched comfort and modern elegance for any occasion.'}
             </p>
           </div>
+        </div>
+
+        {/* Customer Reviews Section — Name -> Rating -> Comment */}
+        <div
+          style={{
+            marginTop: '48px',
+            paddingTop: '32px',
+            borderTop: '1px solid #EAE5DC',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '16px',
+              marginBottom: '24px',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: '0 0 4px', fontSize: '22px', fontWeight: '700', color: '#1E1E1E' }}>
+                Customer Reviews ({reviewStats.reviewCount})
+              </h2>
+              <p style={{ margin: 0, fontSize: '13px', color: '#6B7280' }}>
+                Feedback from customers who received their delivered orders
+              </p>
+            </div>
+
+            {reviewStats.reviewCount > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '10px 16px',
+                  borderRadius: '10px',
+                  backgroundColor: '#FAF8F5',
+                  border: '1px solid #EAE5DC',
+                }}
+              >
+                <span style={{ fontSize: '22px', fontWeight: '800', color: '#1E1E1E' }}>
+                  {reviewStats.averageRating}
+                </span>
+                <div>
+                  <div style={{ color: '#F59E0B', fontSize: '14px', lineHeight: 1.1 }}>
+                    ★ / 5.0
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                    {reviewStats.reviewCount}{' '}
+                    {reviewStats.reviewCount === 1 ? 'review' : 'reviews'}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          {productReviews.length === 0 ? (
+            <p style={{ color: '#666', fontSize: '14px', margin: 0 }}>
+              No reviews yet. Customers can leave a review after their order is delivered.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {productReviews.map((rev) => {
+                const starsCount = Math.min(5, Math.max(1, Number(rev.rating) || 5));
+                const revDate = rev.createdAt
+                  ? new Date(rev.createdAt).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })
+                  : '';
+
+                return (
+                  <div
+                    key={rev._id}
+                    style={{
+                      padding: '18px 20px',
+                      borderRadius: '10px',
+                      border: '1px solid #E5E7EB',
+                      backgroundColor: '#FFFFFF',
+                    }}
+                  >
+                    {/* 1. Name + Verified Badge + Date */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        flexWrap: 'wrap',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '15px', fontWeight: '700', color: '#111827' }}>
+                          {rev.userName || 'Verified Buyer'}
+                        </span>
+                        
+                      </div>
+                      {revDate && (
+                        <span style={{ fontSize: '12px', color: '#6B7280' }}>{revDate}</span>
+                      )}
+                    </div>
+
+                    {/* 2. Star Rating */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        marginBottom: '10px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: '#F59E0B',
+                          fontSize: '15px',
+                          letterSpacing: '1px',
+                        }}
+                      >
+                        {'★'.repeat(starsCount)}
+                        {'☆'.repeat(5 - starsCount)}
+                      </span>
+                      <span style={{ fontSize: '12.5px', fontWeight: '700', color: '#374151' }}>
+                        {starsCount}.0 / 5
+                      </span>
+                    </div>
+
+                    {/* 3. Comment */}
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: '14px',
+                        color: '#374151',
+                        lineHeight: 1.65,
+                      }}
+                    >
+                      {rev.comment}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

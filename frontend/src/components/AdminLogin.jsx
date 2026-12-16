@@ -1,33 +1,48 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import API from '../services/api';
 
 export default function AdminLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
-  // Predefined Strong Admin Credentials
-  const ADMIN_EMAIL = 'admin@auraluxe.com';
-  const ADMIN_PASSWORD = 'Admin@2026!Secure';
-
-const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
 
-    if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-      // sessionStorage-ஐப் பயன்படுத்தினால், டேப் அல்லது பிரௌசரை மூடியவுடன் ஆட்டோமேட்டிக்காக லாகின் துண்டிக்கப்பட்டுவிடும்
+    try {
+      setSubmitting(true);
+      const res = await API.post('/auth/admin-login', { email, password });
+      const token = res.data?.token;
+
+      if (!token) {
+        setError('Login succeeded, but token was not received.');
+        return;
+      }
+
       sessionStorage.setItem('isAdminAuthenticated', 'true');
+      sessionStorage.setItem('adminToken', token);
+      localStorage.setItem('adminToken', token);
+      localStorage.setItem('token', token);
+      localStorage.setItem('isAdminAuthenticated', 'true');
+
       navigate('/admin/dashboard');
-    } else {
-      setError('Invalid Admin Email or Password. Please try again.');
+    } catch (err) {
+      setError(
+        err?.response?.data?.message || 'Invalid Admin Email or Password. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <div
       style={{
-        minHeight: '100vh', // 80vh-க்கு பதிலாக 100vh கொடுக்கவும்
+        minHeight: '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -48,7 +63,16 @@ const handleLogin = (e) => {
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: '800', textTransform: 'uppercase', margin: '0 0 8px 0', color: '#1E1E1E', letterSpacing: '1px' }}>
+          <h2
+            style={{
+              fontSize: '24px',
+              fontWeight: '800',
+              textTransform: 'uppercase',
+              margin: '0 0 8px 0',
+              color: '#1E1E1E',
+              letterSpacing: '1px',
+            }}
+          >
             Admin Portal
           </h2>
           <p style={{ fontSize: '13px', color: '#666', margin: 0 }}>
@@ -75,7 +99,16 @@ const handleLogin = (e) => {
 
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '6px', color: '#333' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '12px',
+                fontWeight: '700',
+                textTransform: 'uppercase',
+                marginBottom: '6px',
+                color: '#333',
+              }}
+            >
               Admin Email
             </label>
             <input
@@ -97,7 +130,16 @@ const handleLogin = (e) => {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '6px', color: '#333' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '12px',
+                fontWeight: '700',
+                textTransform: 'uppercase',
+                marginBottom: '6px',
+                color: '#333',
+              }}
+            >
               Password
             </label>
             <input
@@ -120,6 +162,7 @@ const handleLogin = (e) => {
 
           <button
             type="submit"
+            disabled={submitting}
             style={{
               backgroundColor: '#1E1E1E',
               color: '#FFFFFF',
@@ -130,17 +173,30 @@ const handleLogin = (e) => {
               fontWeight: '700',
               textTransform: 'uppercase',
               letterSpacing: '1px',
-              cursor: 'pointer',
+              cursor: submitting ? 'not-allowed' : 'pointer',
+              opacity: submitting ? 0.7 : 1,
               marginTop: '6px',
             }}
           >
-            Login to Dashboard
+            {submitting ? 'Logging in...' : 'Login to Dashboard'}
           </button>
         </form>
 
-        <div style={{ marginTop: '20px', padding: '12px', backgroundColor: '#F9F9F9', borderRadius: '4px', fontSize: '12px', color: '#555', border: '1px dashed #DDD' }}>
-          <strong>Demo Credentials:</strong><br />
-          Email: <code>admin@auraluxe.com</code><br />
+        <div
+          style={{
+            marginTop: '20px',
+            padding: '12px',
+            backgroundColor: '#F9F9F9',
+            borderRadius: '4px',
+            fontSize: '12px',
+            color: '#555',
+            border: '1px dashed #DDD',
+          }}
+        >
+          <strong>Demo Credentials:</strong>
+          <br />
+          Email: <code>admin@auraluxe.com</code>
+          <br />
           Password: <code>Admin@2026!Secure</code>
         </div>
       </div>

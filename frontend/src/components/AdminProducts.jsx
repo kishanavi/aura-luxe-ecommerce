@@ -1,6 +1,6 @@
 // components/AdminProducts.jsx
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import React, { useState, useEffect, useMemo } from 'react';
+import API from '../services/api';
 
 const LETTER_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
 const NUMBER_SIZES = ['30', '32', '34', '36', '38', '40'];
@@ -9,7 +9,6 @@ const getSizeSetForProduct = (category = '', subCategory = '', name = '') => {
   const sub = String(subCategory || '').toLowerCase();
   const prodName = String(name || '').toLowerCase();
 
-  // Dress, Frock, Top, Shirt, Hoodie போன்றவை வந்தால் Letter size தான்
   const isUpperOrDress =
     sub.includes('dress') ||
     sub.includes('frock') ||
@@ -57,6 +56,91 @@ const buildSizesObject = (sizeKeys, sourceSizes = {}, defaultEmptyVal = '') => {
   return obj;
 };
 
+function ProductsTableSkeleton() {
+  const shimmerBox = (width, height = 14, radius = 6) => ({
+    width,
+    height,
+    borderRadius: radius,
+    backgroundColor: '#E5E7EB',
+    animation: 'productSkeletonPulse 1.3s ease-in-out infinite',
+  });
+
+  return (
+    <div>
+      <style>{`
+        @keyframes productSkeletonPulse {
+          0%, 100% { opacity: 0.55; }
+          50% { opacity: 1; }
+        }
+      `}</style>
+      <div
+        style={{
+          overflowX: 'auto',
+          borderRadius: '8px',
+          border: '1px solid #E5E7EB',
+          backgroundColor: '#FFFFFF',
+        }}
+      >
+        <table
+          style={{
+            width: '100%',
+            borderCollapse: 'collapse',
+            fontSize: '13px',
+          }}
+        >
+          <thead>
+            <tr
+              style={{
+                backgroundColor: '#243447',
+                color: '#FFFFFF',
+                textAlign: 'left',
+                fontSize: '12.5px',
+              }}
+            >
+              <th style={{ padding: '12px 14px', fontWeight: '700' }}>Product</th>
+              <th style={{ padding: '12px 14px', fontWeight: '700' }}>Category</th>
+              <th style={{ padding: '12px 14px', fontWeight: '700' }}>Price</th>
+              <th style={{ padding: '12px 14px', fontWeight: '700' }}>Stock Status</th>
+              <th style={{ padding: '12px 14px', fontWeight: '700', textAlign: 'right' }}>
+                Details
+              </th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {[0, 1, 2, 3, 4].map((rowIdx) => (
+              <tr key={rowIdx} style={{ borderBottom: '1px solid #E5E7EB' }}>
+                <td style={{ padding: '12px 14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ ...shimmerBox('40px', '54px', 6), flexShrink: 0 }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ ...shimmerBox('150px', 14), marginBottom: '6px' }} />
+                      <div style={shimmerBox('75px', 11)} />
+                    </div>
+                  </div>
+                </td>
+                <td style={{ padding: '12px 14px' }}>
+                  <div style={{ ...shimmerBox('80px', 13), marginBottom: '5px' }} />
+                  <div style={shimmerBox('65px', 11)} />
+                </td>
+                <td style={{ padding: '12px 14px' }}>
+                  <div style={shimmerBox('90px', 14)} />
+                </td>
+                <td style={{ padding: '12px 14px' }}>
+                  <div style={shimmerBox('96px', 22, 6)} />
+                </td>
+                <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                  <div style={{ ...shimmerBox('64px', 28, 6), marginLeft: 'auto' }} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminProducts({
   activeTab = 'add-product',
   editingProductData = null,
@@ -73,22 +157,36 @@ export default function AdminProducts({
   };
 
   const [products, setProducts] = useState([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
   const [successMessage, setSuccessMessage] = useState('');
   const [formErrors, setFormErrors] = useState({});
   const [catalogSubTab, setCatalogSubTab] = useState('catalog'); // 'catalog' | 'out-of-stock'
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const fetchProducts = async () => {
     try {
-      const response = await axios.get('http://localhost:5000/api/products/get');
-      setProducts(response.data);
+      setLoadingProducts(true);
+      const response = await API.get('/products/get');
+      setProducts(Array.isArray(response.data) ? response.data : []);
     } catch (err) {
       console.error('Error fetching products:', err);
+    } finally {
+      setLoadingProducts(false);
     }
   };
 
   useEffect(() => {
     fetchProducts();
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'products') {
+      fetchProducts();
+    }
+  }, [activeTab]);
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('MEN');
@@ -113,7 +211,6 @@ export default function AdminProducts({
     editingId ? editingProductData?.colors?.[0]?.sizes : null
   );
 
-  // ஒவ்வொரு கலரிலும் பல போட்டோக்கள்: images: [{ url, posX, posY }]
   const createEmptyColorVariant = (defaultColorName = '', sizeKeys = activeSizeKeys) => ({
     colorName: defaultColorName,
     images: [],
@@ -279,7 +376,6 @@ export default function AdminProducts({
     });
   };
 
-  // ஒரே கலருக்குப் பல போட்டோக்களைச் சேர்க்கும் function
   const handleColorFilesChange = (colorIndex, e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -456,11 +552,11 @@ export default function AdminProducts({
 
     try {
       if (editingId) {
-        await axios.put(`http://localhost:5000/api/products/update/${editingId}`, productData);
+        await API.put(`/products/update/${editingId}`, productData);
         setSuccessMessage('Product updated successfully in Database!');
         onClearEditing();
       } else {
-        await axios.post('http://localhost:5000/api/products/add', productData);
+        await API.post('/products/add', productData);
         setSuccessMessage('Product added successfully to Database!');
       }
 
@@ -491,7 +587,7 @@ export default function AdminProducts({
 
   const handleDelete = async () => {
     try {
-      await axios.delete(`http://localhost:5000/api/products/delete/${productToDelete._id}`);
+      await API.delete(`/products/delete/${productToDelete._id}`);
       setShowDeleteModal(false);
       setProductToDelete(null);
       fetchProducts();
@@ -522,9 +618,48 @@ export default function AdminProducts({
     return diffDays <= 60;
   };
 
-  const availableCatalogProducts = products.filter((p) => getTotalStock(p.colors) > 0);
-  const outOfStockProducts = products.filter((p) => getTotalStock(p.colors) === 0);
-  const displayedProducts = catalogSubTab === 'out-of-stock' ? outOfStockProducts : availableCatalogProducts;
+  const availableCatalogProducts = useMemo(
+    () => products.filter((p) => getTotalStock(p.colors) > 0),
+    [products]
+  );
+
+  const outOfStockProducts = useMemo(
+    () => products.filter((p) => getTotalStock(p.colors) === 0),
+    [products]
+  );
+
+  const baseTabProducts =
+    catalogSubTab === 'out-of-stock' ? outOfStockProducts : availableCatalogProducts;
+
+  const filteredCatalogProducts = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return baseTabProducts.filter((p) => {
+      if (categoryFilter !== 'ALL' && p.category !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const nameMatch = String(p.name || '').toLowerCase().includes(q);
+      const catMatch = String(p.category || '').toLowerCase().includes(q);
+      const subMatch = String(p.subCategory || '').toLowerCase().includes(q);
+      const colorMatch = (p.colors || []).some((c) =>
+        String(c.colorName || '').toLowerCase().includes(q)
+      );
+      return nameMatch || catMatch || subMatch || colorMatch;
+    });
+  }, [baseTabProducts, catalogSearch, categoryFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+    setExpandedProductId(null);
+  }, [catalogSubTab, catalogSearch, categoryFilter, rowsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCatalogProducts.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedProducts = useMemo(() => {
+    const startIdx = (safePage - 1) * rowsPerPage;
+    return filteredCatalogProducts.slice(startIdx, startIdx + rowsPerPage);
+  }, [filteredCatalogProducts, safePage, rowsPerPage]);
 
   const inputStyle = {
     width: '100%',
@@ -564,25 +699,41 @@ export default function AdminProducts({
     fontWeight: '600'
   };
 
+  const pillFilterStyle = {
+    padding: '8px 14px',
+    border: '1px solid #D1D5DB',
+    borderRadius: '999px',
+    fontSize: '13px',
+    backgroundColor: '#FFFFFF',
+    color: '#111827',
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
+
   return (
-    <div style={{ maxWidth: '1200px', margin: '0 auto', fontFamily: 'Inter, sans-serif' }}>
-      
+    <div style={{ maxWidth: '1200px', margin: '0 auto', fontFamily: 'sans-serif', color: '#111827' }}>
+
       {/* ================= ADD / EDIT PRODUCT FORM VIEW ================= */}
       {activeTab === 'add-product' && (
         <>
           {successMessage && (
-            <div style={{ backgroundColor: '#D1FAE5', border: '1px solid #10B981', color: '#065F46', padding: '14px 20px', borderRadius: '8px', marginBottom: '20px', fontWeight: '700', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '10px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
+            <div style={{ backgroundColor: '#DCFCE7', border: '1px solid #86EFAC', color: '#166534', padding: '12px 18px', borderRadius: '8px', marginBottom: '20px', fontWeight: '700', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span>✅</span> {successMessage}
             </div>
           )}
 
-          <div style={{ backgroundColor: '#FFFFFF', padding: '32px', borderRadius: '16px', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.05)', marginBottom: '36px', border: '1px solid #E5E7EB' }}>
-            <h3 style={{ fontSize: '20px', fontWeight: '800', marginBottom: '24px', color: '#111827', borderBottom: '2px solid #F3F4F6', paddingBottom: '12px' }}>
-              {editingId ? 'Edit Product Details' : 'Add New Clothing Product'}
-            </h3>
+          <div style={{ backgroundColor: '#FFFFFF', padding: '28px', borderRadius: '10px', border: '1px solid #E5E7EB', marginBottom: '36px' }}>
+            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+              <h2 style={{ fontSize: '24px', fontWeight: '800', margin: '0 0 6px', color: '#111827' }}>
+                {editingId ? 'Edit Product Details' : 'Add New Clothing Product'}
+              </h2>
+              <p style={{ margin: 0, fontSize: '13.5px', color: '#6B7280' }}>
+                Configure product info, pricing, size guide, color variants, and size-wise stock.
+              </p>
+            </div>
 
             <form onSubmit={handleSaveProduct} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              
+
               {/* SECTION 1: Basic Information */}
               <div>
                 <h4 style={{ fontSize: '13px', fontWeight: '700', color: '#4B5563', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -670,7 +821,7 @@ export default function AdminProducts({
                         type="checkbox"
                         checked={isNewArrival}
                         onChange={(e) => setIsNewArrival(e.target.checked)}
-                        style={{ width: '18px', height: '18px', accentColor: '#111827' }}
+                        style={{ width: '18px', height: '18px', accentColor: '#243447' }}
                       />
                       New Arrival (Automatically expires after 2 months)
                     </label>
@@ -680,7 +831,7 @@ export default function AdminProducts({
                         type="checkbox"
                         checked={isOnSale}
                         onChange={(e) => setIsOnSale(e.target.checked)}
-                        style={{ width: '18px', height: '18px', accentColor: '#111827' }}
+                        style={{ width: '18px', height: '18px', accentColor: '#243447' }}
                       />
                       On Sale (Display in Sale section with discount)
                     </label>
@@ -745,7 +896,7 @@ export default function AdminProducts({
                   <button
                     type="button"
                     onClick={handleAddColorVariant}
-                    style={{ backgroundColor: '#2563EB', color: '#FFF', border: 'none', padding: '8px 14px', borderRadius: '8px', fontWeight: '700', fontSize: '12px', cursor: 'pointer', boxShadow: '0 2px 4px rgba(37,99,235,0.2)' }}
+                    style={{ backgroundColor: '#243447', color: '#FFF', border: 'none', padding: '8px 14px', borderRadius: '8px', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
                   >
                     + Add Another Color
                   </button>
@@ -760,8 +911,8 @@ export default function AdminProducts({
                     const displayPosY = activePhotoObj ? (activePhotoObj.posY ?? 0) : (colorVar.posY ?? 0);
 
                     return (
-                      <div key={cIndex} style={{ backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '20px' }}>
-                        
+                      <div key={cIndex} style={{ backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '10px', padding: '20px' }}>
+
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, maxWidth: '380px' }}>
                             <span style={{ fontSize: '12px', fontWeight: '700', color: '#374151' }}>Color Name *:</span>
@@ -785,13 +936,12 @@ export default function AdminProducts({
                         </div>
                         {formErrors[`colorName_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorName_${cIndex}`]}</div>}
 
-                        {/* MULTIPLE PHOTOS UPLOAD + LOCKED FRAME PREVIEW + POSITION ADJUSTER */}
                         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '24px', marginBottom: '16px', marginTop: '12px', flexWrap: 'wrap', backgroundColor: '#FFF', padding: '16px', borderRadius: '8px', border: '1px solid #E5E7EB' }}>
-                          
+
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minWidth: '240px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                               <label style={{ fontSize: '12px', fontWeight: '600', color: '#374151' }}>
-                                Photos for <span style={{ color: '#2563EB' }}>{colorVar.colorName || 'this color'}</span> * (Multiple allowed):
+                                Photos for <span style={{ color: '#243447' }}>{colorVar.colorName || 'this color'}</span> * (Multiple allowed):
                               </label>
                               <span style={{ fontSize: '11px', fontWeight: '700', color: '#4B5563', backgroundColor: '#F3F4F6', padding: '2px 8px', borderRadius: '999px' }}>
                                 {photosList.length} {photosList.length === 1 ? 'Photo' : 'Photos'}
@@ -806,7 +956,6 @@ export default function AdminProducts({
                               style={fileInputStyle}
                             />
 
-                            {/* UPLOADED PHOTOS THUMBNAIL STRIP BELOW */}
                             {photosList.length > 0 && (
                               <div style={{ marginTop: '6px' }}>
                                 <div style={{ fontSize: '11px', fontWeight: '700', color: '#4B5563', marginBottom: '8px' }}>
@@ -834,10 +983,9 @@ export default function AdminProducts({
                                             height: '84px',
                                             borderRadius: '6px',
                                             overflow: 'hidden',
-                                            border: isSelectedPhoto ? '2.5px solid #2563EB' : '1px solid #D1D5DB',
+                                            border: isSelectedPhoto ? '2.5px solid #243447' : '1px solid #D1D5DB',
                                             cursor: 'pointer',
-                                            backgroundColor: '#FAF8F5',
-                                            boxShadow: isSelectedPhoto ? '0 0 0 2px rgba(37,99,235,0.15)' : 'none'
+                                            backgroundColor: '#FAF8F5'
                                           }}
                                         >
                                           <img
@@ -879,7 +1027,7 @@ export default function AdminProducts({
                                           ✕
                                         </button>
 
-                                        <span style={{ fontSize: '10px', fontWeight: isSelectedPhoto ? '800' : '600', color: isSelectedPhoto ? '#2563EB' : '#6B7280' }}>
+                                        <span style={{ fontSize: '10px', fontWeight: isSelectedPhoto ? '800' : '600', color: isSelectedPhoto ? '#243447' : '#6B7280' }}>
                                           #{pIdx + 1}{pIdx === 0 ? ' (Main)' : ''}
                                         </span>
                                       </div>
@@ -892,9 +1040,9 @@ export default function AdminProducts({
                             {activePhotoObj && (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '8px', backgroundColor: '#F9FAFB', padding: '10px', borderRadius: '6px', border: '1px solid #E5E7EB' }}>
                                 <span style={{ fontSize: '11px', fontWeight: '700', color: '#374151' }}>
-                                  📱 Adjust Frame Position (Photo #{activeIdx + 1}):
+                                  Adjust Frame Position (Photo #{activeIdx + 1}):
                                 </span>
-                                
+
                                 <div>
                                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#6B7280', marginBottom: '2px' }}>
                                     <span>Left</span>
@@ -907,7 +1055,7 @@ export default function AdminProducts({
                                     max="100"
                                     value={displayPosX}
                                     onChange={(e) => handlePositionMove(cIndex, 'X', e.target.value)}
-                                    style={{ width: '100%', accentColor: '#111827' }}
+                                    style={{ width: '100%', accentColor: '#243447' }}
                                   />
                                 </div>
 
@@ -923,40 +1071,38 @@ export default function AdminProducts({
                                     max="100"
                                     value={displayPosY}
                                     onChange={(e) => handlePositionMove(cIndex, 'Y', e.target.value)}
-                                    style={{ width: '100%', accentColor: '#111827' }}
+                                    style={{ width: '100%', accentColor: '#243447' }}
                                   />
                                 </div>
                               </div>
                             )}
                           </div>
 
-                          {/* LOCKED 3:4 FIXED FRAME PREVIEW */}
                           <div>
                             <span style={{ display: 'block', fontSize: '11px', fontWeight: '700', marginBottom: '4px', color: '#374151' }}>
                               Locked 3:4 Frame Preview {photosList.length > 0 ? `(#${activeIdx + 1})` : ''}:
                             </span>
-                            <div style={{ 
-                              width: '120px', 
-                              height: '160px', 
-                              backgroundColor: '#FAF8F5', 
-                              borderRadius: '8px', 
-                              overflow: 'hidden', 
-                              border: '2px solid #111827', 
-                              display: 'flex', 
-                              alignItems: 'center', 
+                            <div style={{
+                              width: '120px',
+                              height: '160px',
+                              backgroundColor: '#FAF8F5',
+                              borderRadius: '8px',
+                              overflow: 'hidden',
+                              border: '2px solid #243447',
+                              display: 'flex',
+                              alignItems: 'center',
                               justifyContent: 'center',
-                              position: 'relative',
-                              boxShadow: '0 2px 5px rgba(0,0,0,0.1)'
+                              position: 'relative'
                             }}>
                               {activePhotoObj ? (
                                 <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
                                   <img
                                     src={activePhotoObj.url}
                                     alt="Locked Frame preview"
-                                    style={{ 
-                                      width: '100%', 
-                                      height: '100%', 
-                                      objectFit: 'cover', 
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
                                       objectPosition: `${displayPosX}% ${displayPosY}%`
                                     }}
                                   />
@@ -965,7 +1111,7 @@ export default function AdminProducts({
                                 <span style={{ fontSize: '11px', color: '#9CA3AF', textAlign: 'center', padding: '10px' }}>No Image</span>
                               )}
                             </div>
-                            <span style={{ display: 'block', fontSize: '10px', color: '#059669', marginTop: '4px', fontWeight: '700', textAlign: 'center' }}>
+                            <span style={{ display: 'block', fontSize: '10px', color: '#166534', marginTop: '4px', fontWeight: '700', textAlign: 'center' }}>
                               ✓ 3:4 Fixed Ratio
                             </span>
                           </div>
@@ -973,10 +1119,9 @@ export default function AdminProducts({
                         </div>
                         {formErrors[`colorImage_${cIndex}`] && <div style={errorTextStyle}>{formErrors[`colorImage_${cIndex}`]}</div>}
 
-                        {/* SIZE STOCK QUANTITY WITH AUTOMATIC OUT OF STOCK TAG */}
                         <div>
                           <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', marginBottom: '8px', color: '#4B5563' }}>
-                            Stock quantities for each size in <span style={{ color: '#2563EB' }}>{colorVar.colorName || 'this color'}</span> (0 is allowed) *:
+                            Stock quantities for each size in <span style={{ color: '#243447' }}>{colorVar.colorName || 'this color'}</span> (0 is allowed) *:
                           </label>
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
                             {activeSizeKeys.map((size) => {
@@ -1023,7 +1168,7 @@ export default function AdminProducts({
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '8px' }}>
                 <button
                   type="submit"
-                  style={{ backgroundColor: '#111827', color: '#FFF', padding: '14px 28px', border: 'none', borderRadius: '10px', fontWeight: '700', cursor: 'pointer', fontSize: '15px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}
+                  style={{ backgroundColor: '#243447', color: '#FFF', padding: '12px 24px', border: 'none', borderRadius: '8px', fontWeight: '700', cursor: 'pointer', fontSize: '14px' }}
                 >
                   {editingId ? 'Update Product & Inventory' : 'Add Product to Database'}
                 </button>
@@ -1035,7 +1180,7 @@ export default function AdminProducts({
                       resetFormFields();
                       onClearEditing();
                     }}
-                    style={{ backgroundColor: '#E5E7EB', color: '#374151', padding: '14px 20px', border: 'none', borderRadius: '10px', fontWeight: '700', cursor: 'pointer', fontSize: '14px' }}
+                    style={{ backgroundColor: '#E5E7EB', color: '#374151', padding: '12px 18px', border: 'none', borderRadius: '8px', fontWeight: '700', cursor: 'pointer', fontSize: '13.5px' }}
                   >
                     Cancel Edit
                   </button>
@@ -1048,38 +1193,51 @@ export default function AdminProducts({
 
       {/* ================= DATABASE PRODUCTS CATALOG VIEW ================= */}
       {activeTab === 'products' && (
-        <div>
-          <div style={{ display: 'flex', gap: '12px', marginBottom: '18px', flexWrap: 'wrap' }}>
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: '10px',
+            border: '1px solid #E5E7EB',
+            padding: '24px',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+            <h2 style={{ margin: '0 0 6px', fontSize: '26px', fontWeight: '800', color: '#111827' }}>
+              {catalogSubTab === 'out-of-stock' ? 'Out of Stock Products' : 'Products Catalog'}
+            </h2>
+            <p style={{ margin: 0, fontSize: '13.5px', color: '#6B7280' }}>
+              In Stock ({availableCatalogProducts.length}) • Out of Stock ({outOfStockProducts.length}) • Click any row to view color-wise stock, edit or delete.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => {
-                setCatalogSubTab('catalog');
-                setExpandedProductId(null);
-              }}
+              onClick={() => setCatalogSubTab('catalog')}
               style={{
-                padding: '10px 18px',
+                padding: '7px 14px',
                 borderRadius: '8px',
-                border: catalogSubTab === 'catalog' ? '2px solid #111827' : '1px solid #D1D5DB',
-                backgroundColor: catalogSubTab === 'catalog' ? '#111827' : '#FFFFFF',
+                border: catalogSubTab === 'catalog' ? '1px solid #243447' : '1px solid #D1D5DB',
+                backgroundColor: catalogSubTab === 'catalog' ? '#243447' : '#FFFFFF',
                 color: catalogSubTab === 'catalog' ? '#FFFFFF' : '#374151',
                 fontWeight: '700',
-                fontSize: '13px',
+                fontSize: '12.5px',
                 cursor: 'pointer',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
-                boxShadow: catalogSubTab === 'catalog' ? '0 2px 6px rgba(0,0,0,0.12)' : 'none'
               }}
             >
-              <span>Products Catalog</span>
+              <span>In Stock Catalog</span>
               <span
                 style={{
                   backgroundColor: catalogSubTab === 'catalog' ? '#374151' : '#F3F4F6',
                   color: catalogSubTab === 'catalog' ? '#FFFFFF' : '#111827',
-                  padding: '2px 8px',
+                  padding: '2px 7px',
                   borderRadius: '999px',
                   fontSize: '11px',
-                  fontWeight: '800'
+                  fontWeight: '800',
                 }}
               >
                 {availableCatalogProducts.length}
@@ -1088,23 +1246,19 @@ export default function AdminProducts({
 
             <button
               type="button"
-              onClick={() => {
-                setCatalogSubTab('out-of-stock');
-                setExpandedProductId(null);
-              }}
+              onClick={() => setCatalogSubTab('out-of-stock')}
               style={{
-                padding: '10px 18px',
+                padding: '7px 14px',
                 borderRadius: '8px',
-                border: catalogSubTab === 'out-of-stock' ? '2px solid #DC2626' : '1px solid #D1D5DB',
+                border: catalogSubTab === 'out-of-stock' ? '1px solid #DC2626' : '1px solid #D1D5DB',
                 backgroundColor: catalogSubTab === 'out-of-stock' ? '#DC2626' : '#FFFFFF',
                 color: catalogSubTab === 'out-of-stock' ? '#FFFFFF' : '#991B1B',
                 fontWeight: '700',
-                fontSize: '13px',
+                fontSize: '12.5px',
                 cursor: 'pointer',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
-                boxShadow: catalogSubTab === 'out-of-stock' ? '0 2px 6px rgba(220,38,38,0.2)' : 'none'
               }}
             >
               <span>Out of Stock</span>
@@ -1112,10 +1266,10 @@ export default function AdminProducts({
                 style={{
                   backgroundColor: catalogSubTab === 'out-of-stock' ? '#991B1B' : '#FEE2E2',
                   color: catalogSubTab === 'out-of-stock' ? '#FFFFFF' : '#991B1B',
-                  padding: '2px 8px',
+                  padding: '2px 7px',
                   borderRadius: '999px',
                   fontSize: '11px',
-                  fontWeight: '800'
+                  fontWeight: '800',
                 }}
               >
                 {outOfStockProducts.length}
@@ -1123,257 +1277,453 @@ export default function AdminProducts({
             </button>
           </div>
 
-          <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.05)', overflow: 'hidden', border: '1px solid #E5E7EB' }}>
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid #E5E7EB', backgroundColor: '#F9FAFB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#1F2937', margin: 0 }}>
-                {catalogSubTab === 'out-of-stock'
-                  ? `Out of Stock Products (${displayedProducts.length})`
-                  : `Products Catalog (${displayedProducts.length})`}
-              </h3>
-              <span style={{ fontSize: '12px', color: '#6B7280' }}>Click any product row to view color-wise stock, edit or delete</span>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+              marginBottom: '18px',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', flex: '1 1 320px' }}>
+              <input
+                type="text"
+                placeholder="🔍 Search by product name, category, or color..."
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                style={{
+                  ...pillFilterStyle,
+                  minWidth: '220px',
+                  flex: '1 1 240px',
+                }}
+              />
+
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                style={{
+                  ...pillFilterStyle,
+                  color: '#374151',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="ALL">Category: All</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {displayedProducts.length === 0 ? (
-                <div style={{ padding: '40px', textAlign: 'center', color: '#6B7280' }}>
-                  {catalogSubTab === 'out-of-stock'
-                    ? 'No out-of-stock products found.'
-                    : 'No available products found in Catalog.'}
-                </div>
-              ) : (
-                displayedProducts.map((p) => {
-                  const totalStock = getTotalStock(p.colors);
-                  const isOutOfStock = totalStock === 0;
-                  const isActuallyNew = p.isNewArrival && checkIfStillNew(p.createdAt);
-                  const isExpanded = expandedProductId === p._id;
-                  const firstColor = p.colors && p.colors.length > 0 ? p.colors[0] : null;
-                  const prodSizeKeys = getSizeSetForProduct(
-                    p.category,
-                    p.subCategory,
-                    p.name,
-                    firstColor?.sizes
-                  );
-                  const firstColorNorm = firstColor ? normalizeColorVariant(firstColor, prodSizeKeys) : null;
-                  const firstPhoto = firstColorNorm?.images?.[0];
-                  const firstImage = firstPhoto?.url || firstColor?.image || 'https://via.placeholder.com/150';
-
-                  return (
-                    <div key={p._id} style={{ borderBottom: '1px solid #E5E7EB', transition: 'background-color 0.2s' }}>
-                      
-                      <div
-                        onClick={() => toggleExpandProduct(p._id)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '18px 24px',
-                          gap: '20px',
-                          cursor: 'pointer',
-                          backgroundColor: isExpanded ? '#F8FAFC' : '#FFFFFF',
-                          flexWrap: 'wrap'
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 2, minWidth: '220px' }}>
-                          <div style={{ width: '45px', height: '60px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #E5E7EB', backgroundColor: '#FAF8F5', flexShrink: 0 }}>
-                            <img
-                              src={firstImage}
-                              alt={p.name}
-                              style={{ 
-                                width: '100%', 
-                                height: '100%', 
-                                objectFit: 'cover', 
-                                objectPosition: `${firstPhoto?.posX ?? firstColor?.posX ?? 50}% ${firstPhoto?.posY ?? firstColor?.posY ?? 0}%`
-                              }}
-                            />
-                          </div>
-                          <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: '16px', fontWeight: '700', color: '#111827' }}>{p.name}</span>
-                              {isActuallyNew && (
-                                <span style={{ backgroundColor: '#DBEAFE', color: '#1D4ED8', padding: '2px 8px', borderRadius: '4px', fontSize: '10px', fontWeight: '800' }}>NEW</span>
-                              )}
-                              {p.isOnSale && (
-                                <span style={{ backgroundColor: '#FEE2E2', color: '#DC2626', padding: '2px 8px', borderRadius: '4px', fontSize: '10px', fontWeight: '800' }}>SALE</span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#6B7280' }}>
-                              {p.category} {p.subCategory && p.subCategory !== 'General' ? `> ${p.subCategory}` : ''} | Colors: {p.colors ? p.colors.length : 0}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div style={{ flex: 1, textAlign: 'right', minWidth: '100px' }}>
-                          {p.isOnSale ? (
-                            <div>
-                              <span style={{ textDecoration: 'line-through', color: '#9CA3AF', fontSize: '12px', marginRight: '8px' }}>
-                                LKR {p.price}
-                              </span>
-                              <span style={{ fontWeight: '800', color: '#DC2626', fontSize: '15px' }}>LKR {p.salePrice}</span>
-                            </div>
-                          ) : (
-                            <div style={{ fontWeight: '800', color: '#111827', fontSize: '15px' }}>LKR {p.price}</div>
-                          )}
-                        </div>
-
-                        <div style={{ flex: 1, textAlign: 'center', minWidth: '120px' }}>
-                          {isOutOfStock ? (
-                            <span style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '800' }}>
-                              Out of Stock
-                            </span>
-                          ) : totalStock <= 5 ? (
-                            <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '800' }}>
-                              Low Stock ({totalStock})
-                            </span>
-                          ) : (
-                            <span style={{ backgroundColor: '#D1FAE5', color: '#065F46', padding: '5px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: '800' }}>
-                              In Stock ({totalStock})
-                            </span>
-                          )}
-                        </div>
-
-                        <div style={{ fontSize: '12px', fontWeight: '700', color: '#4B5563' }}>
-                          {isExpanded ? 'Hide Details ▲' : 'View Details ▼'}
-                        </div>
-                      </div>
-
-                      {/* EXPANDED DETAILS PANEL */}
-                      {isExpanded && (
-                        <div style={{ padding: '20px 24px 24px 24px', backgroundColor: '#F9FAFB', borderTop: '1px dashed #E5E7EB' }}>
-                          
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '20px' }}>
-                            <div style={{ flex: 1, minWidth: '280px' }}>
-                              <div style={{ fontSize: '13px', fontWeight: '700', color: '#374151', marginBottom: '12px', textTransform: 'uppercase' }}>
-                                Color-wise Photos & Size-wise Stock Breakdown
-                              </div>
-
-                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
-                                {p.colors && p.colors.map((col, idx) => {
-                                  const colNorm = normalizeColorVariant(col, prodSizeKeys);
-                                  return (
-                                    <div key={idx} style={{ backgroundColor: '#FFFFFF', padding: '12px', borderRadius: '8px', border: '1px solid #E5E7EB', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                                        <div style={{ width: '45px', height: '60px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #D1D5DB', backgroundColor: '#FAF8F5', flexShrink: 0 }}>
-                                          <img
-                                            src={colNorm.images[0]?.url || col.image}
-                                            alt={col.colorName}
-                                            style={{ 
-                                              width: '100%', 
-                                              height: '100%', 
-                                              objectFit: 'cover', 
-                                              objectPosition: `${colNorm.images[0]?.posX ?? col.posX ?? 50}% ${colNorm.images[0]?.posY ?? col.posY ?? 0}%`
-                                            }}
-                                          />
-                                        </div>
-                                        <div style={{ flex: 1 }}>
-                                          <div style={{ fontSize: '13px', fontWeight: '700', color: '#111827', marginBottom: '4px' }}>
-                                            🎨 {col.colorName} ({colNorm.images.length} {colNorm.images.length === 1 ? 'photo' : 'photos'})
-                                          </div>
-                                          <div style={{ fontSize: '11px', color: '#4B5563', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px' }}>
-                                            {prodSizeKeys.map((s) => {
-                                              const qty = col.sizes?.[s] ?? 0;
-                                              return (
-                                                <div key={s}>
-                                                  {s}: <strong>{qty}</strong>
-                                                  {Number(qty) === 0 && (
-                                                    <span style={{ color: '#DC2626', fontWeight: '800', fontSize: '9px', marginLeft: '4px' }}>(Out)</span>
-                                                  )}
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      {colNorm.images.length > 1 && (
-                                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #F3F4F6' }}>
-                                          {colNorm.images.map((ph, phIdx) => (
-                                            <img
-                                              key={phIdx}
-                                              src={ph.url}
-                                              alt={`${col.colorName} ${phIdx + 1}`}
-                                              style={{
-                                                width: '32px',
-                                                height: '42px',
-                                                objectFit: 'cover',
-                                                objectPosition: `${ph.posX ?? 50}% ${ph.posY ?? 0}%`,
-                                                borderRadius: '4px',
-                                                border: '1px solid #E5E7EB'
-                                              }}
-                                            />
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {p.sizeGuideImage && (
-                              <div style={{ textAlign: 'center' }}>
-                                <div style={{ fontSize: '12px', fontWeight: '700', color: '#374151', marginBottom: '6px', textTransform: 'uppercase' }}>
-                                  Size Guide Chart
-                                </div>
-                                <img
-                                  src={p.sizeGuideImage}
-                                  alt="Size Guide"
-                                  style={{ width: '110px', height: '110px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #D1D5DB', backgroundColor: '#FFF' }}
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div style={{ fontSize: '13px', color: '#4B5563', marginBottom: '16px' }}>
-                            <strong>Description:</strong> {p.description || 'No description provided.'}
-                          </div>
-
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid #E5E7EB', paddingTop: '16px' }}>
-                            <button
-                              onClick={(e) => handleEdit(e, p)}
-                              style={{ backgroundColor: '#111827', color: '#FFFFFF', border: 'none', padding: '9px 18px', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}
-                            >
-                              Edit Product
-                            </button>
-                            <button
-                              onClick={(e) => confirmDelete(e, p)}
-                              style={{ backgroundColor: '#FEE2E2', color: '#991B1B', border: 'none', padding: '9px 18px', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '13px' }}
-                            >
-                              Delete Product
-                            </button>
-                          </div>
-
-                        </div>
-                      )}
-
-                    </div>
-                  );
-                })
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={fetchProducts}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #D1D5DB',
+                backgroundColor: '#FFFFFF',
+                color: '#111827',
+                fontSize: '13px',
+                fontWeight: '600',
+                cursor: 'pointer',
+              }}
+            >
+              ↻ Refresh
+            </button>
           </div>
+
+          {loadingProducts ? (
+            <ProductsTableSkeleton />
+          ) : paginatedProducts.length === 0 ? (
+            <div
+              style={{
+                padding: '32px 16px',
+                textAlign: 'center',
+                color: '#6B7280',
+                fontSize: '14px',
+                border: '1px dashed #D1D5DB',
+                borderRadius: '8px',
+              }}
+            >
+              {catalogSubTab === 'out-of-stock'
+                ? 'No out-of-stock products found.'
+                : 'No matching products found in Catalog.'}
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  overflowX: 'auto',
+                  borderRadius: '8px',
+                  border: '1px solid #E5E7EB',
+                }}
+              >
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    backgroundColor: '#FFFFFF',
+                    fontSize: '13px',
+                  }}
+                >
+                  <thead>
+                    <tr
+                      style={{
+                        backgroundColor: '#243447',
+                        color: '#FFFFFF',
+                        textAlign: 'left',
+                        fontSize: '12.5px',
+                      }}
+                    >
+                      <th style={{ padding: '12px 14px', fontWeight: '700' }}>Product</th>
+                      <th style={{ padding: '12px 14px', fontWeight: '700' }}>Category</th>
+                      <th style={{ padding: '12px 14px', fontWeight: '700' }}>Price</th>
+                      <th style={{ padding: '12px 14px', fontWeight: '700' }}>Stock Status</th>
+                      <th style={{ padding: '12px 14px', fontWeight: '700', textAlign: 'right' }}>
+                        Details
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {paginatedProducts.map((p) => {
+                      const totalStock = getTotalStock(p.colors);
+                      const isOutOfStock = totalStock === 0;
+                      const isActuallyNew = p.isNewArrival && checkIfStillNew(p.createdAt);
+                      const isExpanded = expandedProductId === p._id;
+                      const firstColor = p.colors && p.colors.length > 0 ? p.colors[0] : null;
+                      const prodSizeKeys = getSizeSetForProduct(
+                        p.category,
+                        p.subCategory,
+                        p.name,
+                        firstColor?.sizes
+                      );
+                      const firstColorNorm = firstColor ? normalizeColorVariant(firstColor, prodSizeKeys) : null;
+                      const firstPhoto = firstColorNorm?.images?.[0];
+                      const firstImage = firstPhoto?.url || firstColor?.image || 'https://via.placeholder.com/150';
+
+                      return (
+                        <React.Fragment key={p._id}>
+                          <tr
+                            onClick={() => toggleExpandProduct(p._id)}
+                            style={{
+                              borderBottom: isExpanded ? 'none' : '1px solid #E5E7EB',
+                              backgroundColor: isExpanded ? '#F8FAFC' : '#FFFFFF',
+                              cursor: 'pointer',
+                              verticalAlign: 'middle',
+                            }}
+                          >
+                            <td style={{ padding: '12px 14px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div style={{ width: '40px', height: '54px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #E5E7EB', backgroundColor: '#FAF8F5', flexShrink: 0 }}>
+                                  <img
+                                    src={firstImage}
+                                    alt={p.name}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      objectPosition: `${firstPhoto?.posX ?? firstColor?.posX ?? 50}% ${firstPhoto?.posY ?? firstColor?.posY ?? 0}%`
+                                    }}
+                                  />
+                                </div>
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: '700', color: '#111827' }}>{p.name}</span>
+                                    {isActuallyNew && (
+                                      <span style={{ backgroundColor: '#DBEAFE', color: '#1D4ED8', padding: '1px 7px', borderRadius: '4px', fontSize: '10px', fontWeight: '800' }}>NEW</span>
+                                    )}
+                                    {p.isOnSale && (
+                                      <span style={{ backgroundColor: '#FEE2E2', color: '#DC2626', padding: '1px 7px', borderRadius: '4px', fontSize: '10px', fontWeight: '800' }}>SALE</span>
+                                    )}
+                                  </div>
+                                  <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: '2px' }}>
+                                    Colors: {p.colors ? p.colors.length : 0}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td style={{ padding: '12px 14px', color: '#374151' }}>
+                              <div style={{ fontWeight: '600', color: '#111827' }}>{p.category}</div>
+                              {p.subCategory && p.subCategory !== 'General' && (
+                                <div style={{ fontSize: '12px', color: '#6B7280' }}>{p.subCategory}</div>
+                              )}
+                            </td>
+
+                            <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                              {p.isOnSale ? (
+                                <div>
+                                  <div style={{ textDecoration: 'line-through', color: '#9CA3AF', fontSize: '11.5px' }}>
+                                    LKR {p.price}
+                                  </div>
+                                  <div style={{ fontWeight: '700', color: '#DC2626' }}>
+                                    LKR {p.salePrice}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ fontWeight: '700', color: '#111827' }}>LKR {p.price}</div>
+                              )}
+                            </td>
+
+                            <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
+                              {isOutOfStock ? (
+                                <span style={{ backgroundColor: '#FEE2E2', color: '#991B1B', padding: '4px 10px', borderRadius: '6px', fontSize: '11.5px', fontWeight: '700' }}>
+                                  Out of Stock
+                                </span>
+                              ) : totalStock <= 5 ? (
+                                <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '4px 10px', borderRadius: '6px', fontSize: '11.5px', fontWeight: '700' }}>
+                                  Low Stock ({totalStock})
+                                </span>
+                              ) : (
+                                <span style={{ backgroundColor: '#DCFCE7', color: '#166534', padding: '4px 10px', borderRadius: '6px', fontSize: '11.5px', fontWeight: '700' }}>
+                                  In Stock ({totalStock})
+                                </span>
+                              )}
+                            </td>
+
+                            <td style={{ padding: '12px 14px', whiteSpace: 'nowrap', textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleExpandProduct(p._id);
+                                }}
+                                style={{
+                                  padding: '6px 11px',
+                                  borderRadius: '6px',
+                                  border: isExpanded ? '1px solid #243447' : '1px solid #D1D5DB',
+                                  backgroundColor: isExpanded ? '#243447' : '#FFFFFF',
+                                  color: isExpanded ? '#FFFFFF' : '#111827',
+                                  fontSize: '12px',
+                                  fontWeight: '600',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {isExpanded ? 'Hide' : 'Details'}
+                              </button>
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <tr style={{ borderBottom: '1px solid #E5E7EB', backgroundColor: '#F8FAFC' }}>
+                              <td colSpan={5} style={{ padding: '16px 18px 20px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px', flexWrap: 'wrap', gap: '20px' }}>
+                                  <div style={{ flex: 1, minWidth: '280px' }}>
+                                    <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#243447', marginBottom: '10px', textTransform: 'uppercase' }}>
+                                      Color-wise Photos & Size-wise Stock Breakdown
+                                    </div>
+
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '12px' }}>
+                                      {p.colors && p.colors.map((col, idx) => {
+                                        const colNorm = normalizeColorVariant(col, prodSizeKeys);
+                                        return (
+                                          <div key={idx} style={{ backgroundColor: '#FFFFFF', padding: '12px', borderRadius: '8px', border: '1px solid #E5E7EB', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                                              <div style={{ width: '42px', height: '56px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #D1D5DB', backgroundColor: '#FAF8F5', flexShrink: 0 }}>
+                                                <img
+                                                  src={colNorm.images[0]?.url || col.image}
+                                                  alt={col.colorName}
+                                                  style={{
+                                                    width: '100%',
+                                                    height: '100%',
+                                                    objectFit: 'cover',
+                                                    objectPosition: `${colNorm.images[0]?.posX ?? col.posX ?? 50}% ${colNorm.images[0]?.posY ?? col.posY ?? 0}%`
+                                                  }}
+                                                />
+                                              </div>
+                                              <div style={{ flex: 1 }}>
+                                                <div style={{ fontSize: '13px', fontWeight: '700', color: '#111827', marginBottom: '4px' }}>
+                                                  {col.colorName} ({colNorm.images.length} {colNorm.images.length === 1 ? 'photo' : 'photos'})
+                                                </div>
+                                                <div style={{ fontSize: '11.5px', color: '#4B5563', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px' }}>
+                                                  {prodSizeKeys.map((s) => {
+                                                    const qty = col.sizes?.[s] ?? 0;
+                                                    return (
+                                                      <div key={s}>
+                                                        {s}: <strong>{qty}</strong>
+                                                        {Number(qty) === 0 && (
+                                                          <span style={{ color: '#DC2626', fontWeight: '800', fontSize: '9.5px', marginLeft: '4px' }}>(Out)</span>
+                                                        )}
+                                                      </div>
+                                                    );
+                                                  })}
+                                                </div>
+                                              </div>
+                                            </div>
+
+                                            {colNorm.images.length > 1 && (
+                                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #F3F4F6' }}>
+                                                {colNorm.images.map((ph, phIdx) => (
+                                                  <img
+                                                    key={phIdx}
+                                                    src={ph.url}
+                                                    alt={`${col.colorName} ${phIdx + 1}`}
+                                                    style={{
+                                                      width: '30px',
+                                                      height: '40px',
+                                                      objectFit: 'cover',
+                                                      objectPosition: `${ph.posX ?? 50}% ${ph.posY ?? 0}%`,
+                                                      borderRadius: '4px',
+                                                      border: '1px solid #E5E7EB'
+                                                    }}
+                                                  />
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  {p.sizeGuideImage && (
+                                    <div style={{ textAlign: 'center' }}>
+                                      <div style={{ fontSize: '12px', fontWeight: '700', color: '#374151', marginBottom: '6px', textTransform: 'uppercase' }}>
+                                        Size Guide Chart
+                                      </div>
+                                      <img
+                                        src={p.sizeGuideImage}
+                                        alt="Size Guide"
+                                        style={{ width: '100px', height: '100px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #D1D5DB', backgroundColor: '#FFF' }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div style={{ fontSize: '13px', color: '#4B5563', marginBottom: '14px' }}>
+                                  <strong>Description:</strong> {p.description || 'No description provided.'}
+                                </div>
+
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid #E5E7EB', paddingTop: '12px' }}>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleEdit(e, p)}
+                                    style={{ backgroundColor: '#243447', color: '#FFFFFF', border: 'none', padding: '7px 16px', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '12.5px' }}
+                                  >
+                                    Edit Product
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => confirmDelete(e, p)}
+                                    style={{ backgroundColor: '#FEE2E2', color: '#991B1B', border: '1px solid #FCA5A5', padding: '7px 16px', borderRadius: '6px', cursor: 'pointer', fontWeight: '700', fontSize: '12.5px' }}
+                                  >
+                                    Delete Product
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  marginTop: '14px',
+                  fontSize: '13px',
+                  color: '#4B5563',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>Rows per page</span>
+                  <select
+                    value={rowsPerPage}
+                    onChange={(e) => setRowsPerPage(Number(e.target.value))}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#111827',
+                      fontWeight: '600',
+                    }}
+                  >
+                    <option value={5}>5</option>
+                    <option value={10}>10</option>
+                    <option value={20}>20</option>
+                  </select>
+                  <span>of {filteredCatalogProducts.length} rows</span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#111827',
+                      cursor: safePage <= 1 ? 'not-allowed' : 'pointer',
+                      opacity: safePage <= 1 ? 0.5 : 1,
+                    }}
+                  >
+                    ‹
+                  </button>
+                  <span style={{ padding: '0 6px', fontWeight: '700', color: '#111827' }}>
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#111827',
+                      cursor: safePage >= totalPages ? 'not-allowed' : 'pointer',
+                      opacity: safePage >= totalPages ? 0.5 : 1,
+                    }}
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
       {/* ================= DELETE MODAL ================= */}
       {showDeleteModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: '#FFF', padding: '28px', borderRadius: '12px', maxWidth: '400px', width: '100%', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
-            <h3 style={{ fontSize: '18px', fontWeight: '800', marginBottom: '10px', color: '#111827' }}>Confirm Delete</h3>
-            <p style={{ fontSize: '14px', color: '#4B5563', marginBottom: '20px', lineHeight: '1.5' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(17,24,39,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
+          <div style={{ backgroundColor: '#FFF', padding: '24px', borderRadius: '10px', maxWidth: '400px', width: '100%', border: '1px solid #E5E7EB', boxShadow: '0 14px 32px rgba(0,0,0,0.18)', boxSizing: 'border-box' }}>
+            <h3 style={{ fontSize: '17px', fontWeight: '700', margin: '0 0 8px', color: '#111827' }}>Confirm Delete</h3>
+            <p style={{ fontSize: '13.5px', color: '#4B5563', margin: '0 0 20px', lineHeight: '1.5' }}>
               Are you sure you want to delete <strong>{productToDelete?.name}</strong> from Database?
             </p>
-            <div style={{ display: 'flex', gap: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button
-                onClick={handleDelete}
-                style={{ flex: 1, backgroundColor: '#DC2626', color: '#FFF', padding: '12px', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}
-              >
-                Yes, Delete
-              </button>
-              <button
+                type="button"
                 onClick={() => setShowDeleteModal(false)}
-                style={{ flex: 1, backgroundColor: '#E5E7EB', color: '#374151', padding: '12px', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}
+                style={{ backgroundColor: '#FFFFFF', color: '#374151', padding: '8px 14px', border: '1px solid #D1D5DB', borderRadius: '6px', fontWeight: '600', fontSize: '13px', cursor: 'pointer' }}
               >
                 Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                style={{ backgroundColor: '#DC2626', color: '#FFF', padding: '8px 14px', border: 'none', borderRadius: '6px', fontWeight: '700', fontSize: '13px', cursor: 'pointer' }}
+              >
+                Yes, Delete
               </button>
             </div>
           </div>

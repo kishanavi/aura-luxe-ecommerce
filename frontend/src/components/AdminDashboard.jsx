@@ -2,11 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminProducts from './AdminProducts';
 import AdminCouponsDelivery from './AdminCouponsDelivery';
+import AdminOrders from './AdminOrders';
+import AdminReviews from './AdminReviews';
+import AdminUsers from './AdminUsers';
+import AdminAnalytics from './AdminAnalytics';
+import AdminSubscribers from './AdminSubscribers';
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('add-product'); // 'add-product' | 'products' | 'coupons-delivery'
+  const [activeTab, setActiveTab] = useState('add-product'); // 'add-product' | 'products' | 'coupons-delivery' | 'orders' | 'users' | 'reviews' | 'analytics'
   const [editingProductData, setEditingProductData] = useState(null);
 
   useEffect(() => {
@@ -37,6 +42,26 @@ export default function AdminDashboard() {
     setIsMobileMenuOpen(false);
   };
 
+  const handleSelectOrders = () => {
+    setActiveTab('orders');
+    setIsMobileMenuOpen(false);
+  };
+
+  const handleSelectUsers = () => {
+    setActiveTab('users');
+    setIsMobileMenuOpen(false);
+  };
+
+  const handleSelectReviews = () => {
+    setActiveTab('reviews');
+    setIsMobileMenuOpen(false);
+  };
+
+  const handleSelectAnalytics = () => {
+    setActiveTab('analytics');
+    setIsMobileMenuOpen(false);
+  };
+
   const handleEditFromCatalog = (product) => {
     setEditingProductData(product);
     setActiveTab('add-product');
@@ -48,7 +73,16 @@ export default function AdminDashboard() {
       ? 'Add New Product'
       : activeTab === 'products'
       ? 'Products Catalog'
-      : 'Coupons & Delivery Settings';
+      : activeTab === 'coupons-delivery'
+      ? 'Coupons & Delivery Settings'
+      : activeTab === 'reviews'
+      ? 'Customer Feedbacks & Reviews'
+      : activeTab === 'users'
+      ? 'User Management'
+      : activeTab === 'analytics'
+      ? 'Dashboard Analytics'
+      : 'Orders Management';
+      
 
   return (
     <div className="admin-layout">
@@ -123,6 +157,17 @@ export default function AdminDashboard() {
 
         .admin-content {
           padding: 24px;
+          width: 100%;
+          box-sizing: border-box;
+        }
+
+        .sidebar-section-title {
+          padding: 14px 24px 6px;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #9CA3AF;
         }
 
         .nav-item {
@@ -210,7 +255,7 @@ export default function AdminDashboard() {
         <div
           style={{
             padding: '0 24px',
-            marginBottom: '28px',
+            marginBottom: '20px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'flex-start',
@@ -235,6 +280,18 @@ export default function AdminDashboard() {
         </div>
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+
+          <div
+            onClick={handleSelectAnalytics}
+            className={`nav-item ${activeTab === 'analytics' ? 'active' : ''}`}
+          >
+            <span>📊</span>
+            <span>Analytics</span>
+          </div>
+          <div className="sidebar-section-title">Catalog & Store</div>
+
+
+
           <div
             onClick={handleSelectAddNew}
             className={`nav-item ${activeTab === 'add-product' ? 'active' : ''}`}
@@ -258,7 +315,44 @@ export default function AdminDashboard() {
             <span>🏷️</span>
             <span>Coupons & Delivery</span>
           </div>
-        </div>
+
+          <div className="sidebar-section-title">Sales & Users</div>
+
+          
+
+          <div
+            onClick={handleSelectOrders}
+            className={`nav-item ${activeTab === 'orders' ? 'active' : ''}`}
+          >
+            <span>📦</span>
+            <span>Orders</span>
+          </div>
+
+          <div
+            onClick={handleSelectUsers}
+            className={`nav-item ${activeTab === 'users' ? 'active' : ''}`}
+          >
+            <span>👥</span>
+            <span>User Management</span>
+          </div>
+
+          <div
+            onClick={handleSelectReviews}
+            className={`nav-item ${activeTab === 'reviews' ? 'active' : ''}`}
+          >
+            <span>⭐</span>
+            <span>Reviews & Feedbacks</span>
+          </div>
+       
+
+        <div
+              onClick={() => setActiveTab('subscribers')}
+              className={`nav-item ${activeTab === 'subscribers' ? 'active' : ''}`}
+            >
+              <span>📧</span>
+              <span>Subscribers</span>
+            </div>
+            </div>
 
         <div style={{ padding: '0 24px' }}>
           <button
@@ -315,8 +409,18 @@ export default function AdminDashboard() {
 
         {/* Dashboard Dynamic Content */}
         <main className="admin-content">
-          {activeTab === 'coupons-delivery' ? (
+          {activeTab === 'analytics' ? (
+            <AdminAnalytics />
+          ) : activeTab === 'orders' ? (
+            <AdminOrders />
+          ) : activeTab === 'coupons-delivery' ? (
             <AdminCouponsDelivery />
+          ) : activeTab === 'users' ? (
+            <AdminUsers />
+          ) : activeTab === 'reviews' ? (
+            <AdminReviews />
+          ) : activeTab === 'subscribers' ? (
+            <AdminSubscribers />
           ) : (
             <AdminProducts
               activeTab={activeTab}
@@ -324,7 +428,8 @@ export default function AdminDashboard() {
               onClearEditing={() => setEditingProductData(null)}
               onEditProduct={handleEditFromCatalog}
             />
-          )}
+          )
+          }
         </main>
       </div>
     </div>

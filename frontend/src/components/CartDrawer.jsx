@@ -23,6 +23,7 @@ export default function CartDrawer({
   const [deliverySettings, setDeliverySettings] = useState(() =>
     readStoredDelivery()
   );
+  const [emptyCartWarning, setEmptyCartWarning] = useState('');
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -41,9 +42,22 @@ export default function CartDrawer({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (Array.isArray(cartItems) && cartItems.length > 0 && emptyCartWarning) {
+      setEmptyCartWarning('');
+    }
+  }, [cartItems, emptyCartWarning]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setEmptyCartWarning('');
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const isMobile = windowWidth <= 640;
+  const isCartEmpty = !Array.isArray(cartItems) || cartItems.length === 0;
   const freeShippingThreshold = Number(
     deliverySettings?.freeShippingThreshold ?? 6000
   );
@@ -52,12 +66,82 @@ export default function CartDrawer({
     item.cartKey ||
     `${item.productId || item._id || 'item'}_${item.colorName || item.selectedColor || 'Default'}_${item.size || item.selectedSize || 'M'}_${idx}`;
 
+  const findMatchedProduct = (item) => {
+    const prodId = item.productId || item._id;
+    if (!Array.isArray(allProducts)) return null;
+    return (
+      allProducts.find(
+        (p) =>
+          (prodId && String(p._id || p.id) === String(prodId)) ||
+          (!prodId && item.name && String(p.name || '').toLowerCase() === String(item.name).toLowerCase())
+      ) || null
+    );
+  };
+
+  const getMaxAvailableStock = (item) => {
+    const matched = findMatchedProduct(item);
+    const sizeLabel = String(item.size || item.selectedSize || '').trim();
+    const colorLabel = String(item.colorName || item.selectedColor || '').trim();
+
+    if (matched) {
+      const cols = Array.isArray(matched.colors) ? matched.colors : [];
+      if (cols.length > 0) {
+        const colObj = cols.find(
+          (c) => String(c.colorName || '').trim().toLowerCase() === colorLabel.toLowerCase()
+        );
+        if (colObj) {
+          if (colObj.sizes && !Array.isArray(colObj.sizes) && typeof colObj.sizes === 'object') {
+            const matchedSizeKey = Object.keys(colObj.sizes).find(
+              (k) => String(k).toUpperCase() === sizeLabel.toUpperCase()
+            );
+            if (matchedSizeKey !== undefined) {
+              return Math.max(0, Number(colObj.sizes[matchedSizeKey]) || 0);
+            }
+          }
+          if (Array.isArray(colObj.sizes)) {
+            const foundSize = colObj.sizes.find(
+              (s) => String(s.size || s.name || '').toUpperCase() === sizeLabel.toUpperCase()
+            );
+            if (foundSize) {
+              return Math.max(
+                0,
+                Number(foundSize.stock ?? foundSize.quantity ?? foundSize.qty ?? 0) || 0
+              );
+            }
+          }
+          if (colObj.stock !== undefined || colObj.quantity !== undefined) {
+            return Math.max(0, Number(colObj.stock ?? colObj.quantity ?? 0) || 0);
+          }
+        }
+      }
+
+      if (Array.isArray(matched.variants) && matched.variants.length > 0) {
+        const variant = matched.variants.find(
+          (v) =>
+            String(v.color || v.colorName || '').trim().toLowerCase() ===
+              colorLabel.toLowerCase() &&
+            String(v.size || '').toUpperCase() === sizeLabel.toUpperCase()
+        );
+        if (variant) {
+          return Math.max(0, Number(variant.stock ?? variant.quantity ?? 0) || 0);
+        }
+      }
+
+      if (matched.stock !== undefined || matched.quantity !== undefined) {
+        return Math.max(0, Number(matched.stock ?? matched.quantity ?? 0) || 0);
+      }
+    }
+
+    if (item.maxStock !== undefined && item.maxStock !== null) {
+      return Math.max(0, Number(item.maxStock) || 0);
+    }
+
+    return null;
+  };
+
   const resolveItemImage = (item) => {
     if (item.image && String(item.image).trim() !== '') return item.image;
-    const prodId = item.productId || item._id;
-    const matched = Array.isArray(allProducts)
-      ? allProducts.find((p) => String(p._id || p.id) === String(prodId))
-      : null;
+    const matched = findMatchedProduct(item);
 
     if (matched) {
       const colName = item.colorName || item.selectedColor;
@@ -97,7 +181,7 @@ export default function CartDrawer({
     const unitPrice = Number(
       item.isOnSale && item.salePrice ? item.salePrice : item.price || 0
     );
-    const qty = Number(item.quantity) || 1;
+    const qty = Math.max(1, Number(item.quantity) || 1);
     return sum + unitPrice * qty;
   }, 0);
 
@@ -113,6 +197,14 @@ export default function CartDrawer({
     freeShippingThreshold <= 0 || subtotal >= freeShippingThreshold;
 
   const handleProceedNavigation = (targetPath) => {
+    if (isCartEmpty) {
+      setEmptyCartWarning(
+        'Your cart is empty. Please add at least one product before proceeding.'
+      );
+      return;
+    }
+
+    setEmptyCartWarning('');
     onClose?.();
     if (!isAuthenticated) {
       if (typeof onRequireAuth === 'function') {
@@ -245,7 +337,7 @@ export default function CartDrawer({
             padding: '14px 22px',
           }}
         >
-          {!cartItems || cartItems.length === 0 ? (
+          {isCartEmpty ? (
             <div
               style={{
                 height: '100%',
@@ -285,7 +377,7 @@ export default function CartDrawer({
           ) : (
             cartItems.map((item, idx) => {
               const key = getItemKey(item, idx);
-              const qty = Number(item.quantity) || 1;
+              const qty = Math.max(1, Number(item.quantity) || 1);
               const unitPrice = Number(
                 item.isOnSale && item.salePrice ? item.salePrice : item.price || 0
               );
@@ -293,6 +385,19 @@ export default function CartDrawer({
               const sizeLabel = item.size || item.selectedSize || 'M';
               const colorLabel = item.colorName || item.selectedColor || 'Default';
               const imgSrc = resolveItemImage(item);
+              const maxStock = getMaxAvailableStock(item);
+              const isMinusDisabled = qty <= 1;
+              const isPlusDisabled = maxStock !== null && qty >= maxStock;
+
+              const handleDecreaseQty = () => {
+                if (isMinusDisabled) return;
+                onUpdateQuantity?.(item, -1);
+              };
+
+              const handleIncreaseQty = () => {
+                if (isPlusDisabled) return;
+                onUpdateQuantity?.(item, 1);
+              };
 
               return (
                 <div
@@ -343,7 +448,8 @@ export default function CartDrawer({
                     >
                       <button
                         type="button"
-                        onClick={() => onUpdateQuantity?.(item, -1)}
+                        onClick={handleDecreaseQty}
+                        disabled={isMinusDisabled}
                         aria-label="Decrease quantity"
                         style={{
                           width: '28px',
@@ -352,7 +458,8 @@ export default function CartDrawer({
                           background: '#FFFFFF',
                           color: '#374151',
                           fontSize: '14px',
-                          cursor: 'pointer',
+                          cursor: isMinusDisabled ? 'not-allowed' : 'pointer',
+                          opacity: isMinusDisabled ? 0.45 : 1,
                         }}
                       >
                         -
@@ -369,8 +476,14 @@ export default function CartDrawer({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onUpdateQuantity?.(item, 1)}
+                        onClick={handleIncreaseQty}
+                        disabled={isPlusDisabled}
                         aria-label="Increase quantity"
+                        title={
+                          isPlusDisabled
+                            ? `Maximum available stock (${maxStock}) reached`
+                            : 'Increase quantity'
+                        }
                         style={{
                           width: '28px',
                           height: '100%',
@@ -378,7 +491,8 @@ export default function CartDrawer({
                           background: '#FFFFFF',
                           color: '#374151',
                           fontSize: '14px',
-                          cursor: 'pointer',
+                          cursor: isPlusDisabled ? 'not-allowed' : 'pointer',
+                          opacity: isPlusDisabled ? 0.45 : 1,
                         }}
                       >
                         +
@@ -438,6 +552,24 @@ export default function CartDrawer({
             backgroundColor: '#FFFFFF',
           }}
         >
+          {emptyCartWarning && (
+            <div
+              role="alert"
+              style={{
+                marginBottom: '12px',
+                padding: '9px 12px',
+                borderRadius: '4px',
+                backgroundColor: '#FEF2F2',
+                border: '1px solid #FCA5A5',
+                color: '#B91C1C',
+                fontSize: '12.5px',
+                fontWeight: '600',
+              }}
+            >
+              {emptyCartWarning}
+            </div>
+          )}
+
           <div
             style={{
               display: 'flex',
@@ -469,10 +601,11 @@ export default function CartDrawer({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button
               type="button"
+              disabled={isCartEmpty}
               onClick={() => handleProceedNavigation('/cart')}
               style={{
                 width: '100%',
-                backgroundColor: '#1E1E1E',
+                backgroundColor: isCartEmpty ? '#9CA3AF' : '#1E1E1E',
                 color: '#FFFFFF',
                 border: 'none',
                 borderRadius: '3px',
@@ -480,7 +613,8 @@ export default function CartDrawer({
                 fontSize: '12px',
                 fontWeight: '700',
                 letterSpacing: '0.8px',
-                cursor: 'pointer',
+                cursor: isCartEmpty ? 'not-allowed' : 'pointer',
+                opacity: isCartEmpty ? 0.65 : 1,
               }}
             >
               VIEW CART
@@ -488,10 +622,11 @@ export default function CartDrawer({
 
             <button
               type="button"
+              disabled={isCartEmpty}
               onClick={() => handleProceedNavigation('/checkout')}
               style={{
                 width: '100%',
-                backgroundColor: '#1E1E1E',
+                backgroundColor: isCartEmpty ? '#9CA3AF' : '#1E1E1E',
                 color: '#FFFFFF',
                 border: 'none',
                 borderRadius: '3px',
@@ -499,7 +634,8 @@ export default function CartDrawer({
                 fontSize: '12px',
                 fontWeight: '700',
                 letterSpacing: '0.8px',
-                cursor: 'pointer',
+                cursor: isCartEmpty ? 'not-allowed' : 'pointer',
+                opacity: isCartEmpty ? 0.65 : 1,
               }}
             >
               CHECKOUT

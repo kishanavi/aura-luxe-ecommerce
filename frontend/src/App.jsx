@@ -1,7 +1,7 @@
 // App.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import axios from 'axios';
+import API from './services/api';
 import Navbar from './components/Navbar';
 import Login from './components/Login';
 import ProductList from './components/ProductList';
@@ -15,10 +15,26 @@ import Wishlist from './components/Wishlist';
 import AddedToWishlistModal from './components/AddedToWishlistModal';
 import CartDrawer from './components/CartDrawer';
 import Cart from './components/Cart';
+import Checkout from './components/Checkout';
 import StorePromoBanner from './components/StorePromoBanner';
+import OrderComplete from './components/OrderComplete';
+import OrdersPage from './components/OrdersPage';
+import OrderDetailPage from './components/OrderDetailPage';
+import LocalDeliveryPage from './components/LocalDeliveryPage';
+import ReturnsExchangesPage from './components/ReturnsExchangesPage';
+import PrivacyPolicyPage from './components/PrivacyPolicyPage';
+import TermsOfServicePage from './components/TermsOfServicePage';
 
 const GUEST_WISHLIST_KEY = 'guest_wishlistItems';
 const GUEST_CART_KEY = 'guest_cartItems';
+
+const dispatchWishlistEvent = () => {
+  try {
+    window.dispatchEvent(new Event('wishlistUpdated'));
+  } catch {
+    // ignore event errors
+  }
+};
 
 const getStoredUser = () => {
   const token = localStorage.getItem('token');
@@ -44,13 +60,17 @@ const getUserStorageKey = (userObj) => {
 const getWishlistStorageKey = (userObj) => {
   const token = localStorage.getItem('token');
   const activeUser = userObj || (token ? getStoredUser() : null);
-  return activeUser ? `user_${getUserStorageKey(activeUser)}_wishlist` : null;
+  return activeUser
+    ? `user_${getUserStorageKey(activeUser)}_wishlist`
+    : GUEST_WISHLIST_KEY;
 };
 
 const getCartStorageKey = (userObj) => {
   const token = localStorage.getItem('token');
   const activeUser = userObj || (token ? getStoredUser() : null);
-  return activeUser ? `user_${getUserStorageKey(activeUser)}_cart` : null;
+  return activeUser
+    ? `user_${getUserStorageKey(activeUser)}_cart`
+    : GUEST_CART_KEY;
 };
 
 const readJsonArray = (key) => {
@@ -102,6 +122,18 @@ const ProtectedAdminRoute = ({ element }) => {
   return isAdminAuthenticated ? element : <Navigate to="/admin/login" replace />;
 };
 
+const GuestGuard = ({ isAuthenticated, onRequireAuth, element }) => {
+  if (!isAuthenticated) {
+    setTimeout(() => {
+      if (typeof onRequireAuth === 'function') {
+        onRequireAuth();
+      }
+    }, 0);
+    return <Navigate to="/" replace />;
+  }
+  return element;
+};
+
 function App() {
   const [currentUser, setCurrentUser] = useState(() => getStoredUser());
 
@@ -121,17 +153,14 @@ function App() {
 
   const [allProducts, setAllProducts] = useState([]);
 
-  // Guest-ஆ இருக்கும்போது reload/reopen செய்தால் empty [] ஆகத் தொடங்கும்; Logged-in user-க்கு மட்டும் storage-லிருந்து எடுக்கும்
   const [wishlistItems, setWishlistItems] = useState(() => {
-    localStorage.removeItem(GUEST_WISHLIST_KEY);
     const key = getWishlistStorageKey(null);
-    return key ? readJsonArray(key) : [];
+    return readJsonArray(key);
   });
 
   const [cartItems, setCartItems] = useState(() => {
-    localStorage.removeItem(GUEST_CART_KEY);
     const key = getCartStorageKey(null);
-    return key ? readJsonArray(key) : [];
+    return readJsonArray(key);
   });
 
   const getCartEntryKey = (entry) =>
@@ -206,16 +235,16 @@ function App() {
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        const res = await axios.get('http://localhost:5000/api/products/get');
+        const res = await API.get('/products/get');
         setAllProducts(res.data);
       } catch (err) {
         console.error('Error fetching products from database:', err);
       }
     };
+
     fetchProducts();
   }, []);
 
-  // Logged-in user-க்கு மட்டும் localStorage-இல் சேமித்தல்; Guest-க்கு localStorage-இல் சேமிக்காமல் state-இல் மட்டும் வைத்தல்
   useEffect(() => {
     if (isInitialMountRef.current) {
       isInitialMountRef.current = false;
@@ -223,17 +252,12 @@ function App() {
     }
 
     const activeUser = isAuthenticated ? currentUser || getStoredUser() : null;
-    if (!activeUser) {
-      localStorage.removeItem(GUEST_WISHLIST_KEY);
-      localStorage.removeItem(GUEST_CART_KEY);
-      return;
-    }
-
     const wishlistKey = getWishlistStorageKey(activeUser);
     const cartKey = getCartStorageKey(activeUser);
 
     writeSafeWishlist(wishlistKey, wishlistItems);
     writeSafeCart(cartKey, cartItems);
+    dispatchWishlistEvent();
   }, [wishlistItems, cartItems, isAuthenticated, currentUser]);
 
   const handleAddToCart = (payload, openDrawer = true) => {
@@ -269,9 +293,7 @@ function App() {
       const activeUser = localStorage.getItem('token')
         ? currentUser || getStoredUser()
         : null;
-      if (activeUser) {
-        writeSafeCart(getCartStorageKey(activeUser), nextList);
-      }
+      writeSafeCart(getCartStorageKey(activeUser), nextList);
       return nextList;
     });
 
@@ -294,9 +316,7 @@ function App() {
       const activeUser = localStorage.getItem('token')
         ? currentUser || getStoredUser()
         : null;
-      if (activeUser) {
-        writeSafeCart(getCartStorageKey(activeUser), nextList);
-      }
+      writeSafeCart(getCartStorageKey(activeUser), nextList);
       return nextList;
     });
   };
@@ -308,11 +328,17 @@ function App() {
       const activeUser = localStorage.getItem('token')
         ? currentUser || getStoredUser()
         : null;
-      if (activeUser) {
-        writeSafeCart(getCartStorageKey(activeUser), nextList);
-      }
+      writeSafeCart(getCartStorageKey(activeUser), nextList);
       return nextList;
     });
+  };
+
+  const handleClearCart = () => {
+    setCartItems([]);
+    const activeUser = localStorage.getItem('token')
+      ? currentUser || getStoredUser()
+      : null;
+    writeSafeCart(getCartStorageKey(activeUser), []);
   };
 
   const handleToggleWishlist = (payload) => {
@@ -333,9 +359,8 @@ function App() {
         const activeUser = localStorage.getItem('token')
           ? currentUser || getStoredUser()
           : null;
-        if (activeUser) {
-          writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
-        }
+        writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
+        dispatchWishlistEvent();
         return nextList;
       });
       return;
@@ -371,9 +396,8 @@ function App() {
       const activeUser = localStorage.getItem('token')
         ? currentUser || getStoredUser()
         : null;
-      if (activeUser) {
-        writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
-      }
+      writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
+      dispatchWishlistEvent();
       return nextList;
     });
 
@@ -381,31 +405,31 @@ function App() {
   };
 
   const handleRemoveFromWishlist = (targetItem) => {
+    const targetKey = getWishlistItemUniqueKey(targetItem);
     setWishlistItems((prev) => {
       const nextList = prev.filter(
-        (item) => item.wishlistKey !== targetItem.wishlistKey
+        (item) => getWishlistItemUniqueKey(item) !== targetKey
       );
       const activeUser = localStorage.getItem('token')
         ? currentUser || getStoredUser()
         : null;
-      if (activeUser) {
-        writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
-      }
+      writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
+      dispatchWishlistEvent();
       return nextList;
     });
   };
 
   const handleUpdateWishlistItem = (updatedItem) => {
+    const targetKey = getWishlistItemUniqueKey(updatedItem);
     setWishlistItems((prev) => {
       const nextList = prev.map((item) =>
-        item.wishlistKey === updatedItem.wishlistKey ? updatedItem : item
+        getWishlistItemUniqueKey(item) === targetKey ? updatedItem : item
       );
       const activeUser = localStorage.getItem('token')
         ? currentUser || getStoredUser()
         : null;
-      if (activeUser) {
-        writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
-      }
+      writeSafeWishlist(getWishlistStorageKey(activeUser), nextList);
+      dispatchWishlistEvent();
       return nextList;
     });
   };
@@ -436,6 +460,7 @@ function App() {
     setCurrentUser(null);
     setWishlistItems([]);
     setCartItems([]);
+    dispatchWishlistEvent();
     window.location.href = '/';
   };
 
@@ -456,9 +481,17 @@ function App() {
     const existingUserWishlist = readJsonArray(userWishlistKey);
     const existingUserCart = readJsonArray(userCartKey);
 
-    // Guest session-இல் தற்போதைய state-இல் உள்ள items-ஐ account-க்குள் merge செய்கிறோம்
-    const mergedWishlist = mergeWishlistItems(existingUserWishlist, wishlistItems);
-    const mergedCart = mergeCartItems(existingUserCart, cartItems);
+    const guestWishlist = readJsonArray(GUEST_WISHLIST_KEY);
+    const guestCart = readJsonArray(GUEST_CART_KEY);
+
+    const mergedWishlist = mergeWishlistItems(
+      existingUserWishlist,
+      mergeWishlistItems(guestWishlist, wishlistItems)
+    );
+    const mergedCart = mergeCartItems(
+      existingUserCart,
+      mergeCartItems(guestCart, cartItems)
+    );
 
     writeSafeWishlist(userWishlistKey, mergedWishlist);
     writeSafeCart(userCartKey, mergedCart);
@@ -470,6 +503,7 @@ function App() {
     setCartItems(mergedCart);
     setCurrentUser(userObj);
     setIsAuthModalOpen(false);
+    dispatchWishlistEvent();
   };
 
   useEffect(() => {
@@ -582,6 +616,22 @@ function App() {
                         }}
                       >
                         <ProductList {...sharedListProps} category="Men" />
+                      </div>
+                    }
+                  />
+                  <Route
+                    path="/orders"
+                    element={
+                      <div style={{ marginTop: topSpace }}>
+                        <OrdersPage />
+                      </div>
+                    }
+                  />
+                  <Route
+                    path="/orders/:orderId"
+                    element={
+                      <div style={{ marginTop: topSpace }}>
+                        <OrderDetailPage />
                       </div>
                     }
                   />
@@ -734,16 +784,61 @@ function App() {
                   <Route
                     path="/cart"
                     element={
-                      <div style={{ marginTop: topSpace }}>
-                        <Cart
-                          cartItems={cartItems}
-                          onUpdateQuantity={handleUpdateCartQuantity}
-                          onRemoveItem={handleRemoveFromCart}
-                          allProducts={allProducts}
-                          isAuthenticated={isAuthenticated}
-                          onRequireAuth={() => setIsAuthModalOpen(true)}
-                        />
-                      </div>
+                      <GuestGuard
+                        isAuthenticated={isAuthenticated}
+                        onRequireAuth={() => setIsAuthModalOpen(true)}
+                        element={
+                          <div style={{ marginTop: topSpace }}>
+                            <Cart
+                              cartItems={cartItems}
+                              onUpdateQuantity={handleUpdateCartQuantity}
+                              onRemoveItem={handleRemoveFromCart}
+                              allProducts={allProducts}
+                              isAuthenticated={isAuthenticated}
+                              onRequireAuth={() => setIsAuthModalOpen(true)}
+                            />
+                          </div>
+                        }
+                      />
+                    }
+                  />
+                  <Route
+                    path="/checkout"
+                    element={
+                      <GuestGuard
+                        isAuthenticated={isAuthenticated}
+                        onRequireAuth={() => setIsAuthModalOpen(true)}
+                        element={
+                          <div style={{ marginTop: topSpace }}>
+                            <Checkout
+                              cartItems={cartItems}
+                              allProducts={allProducts}
+                              onClearCart={handleClearCart}
+                              isAuthenticated={isAuthenticated}
+                              onRequireAuth={() => setIsAuthModalOpen(true)}
+                            />
+                          </div>
+                        }
+                      />
+                    }
+                  />
+                  <Route
+                    path="/order-complete"
+                    element={
+                      <GuestGuard
+                        isAuthenticated={isAuthenticated}
+                        onRequireAuth={() => setIsAuthModalOpen(true)}
+                        element={
+                          <div style={{ marginTop: topSpace }}>
+                            <OrderComplete
+                              allProducts={allProducts}
+                              onClearCart={handleClearCart}
+                              isAuthenticated={isAuthenticated}
+                              onRequireAuth={() => setIsAuthModalOpen(true)}
+                            />
+                          </div>
+                        }
+                      />
                     }
                   />
                   <Route
@@ -779,10 +874,19 @@ function App() {
                     path="/account"
                     element={
                       <div style={{ width: '100%', marginTop: topSpace }}>
-                        <Account handleLogout={handleLogout} />
+                        <Account
+                          handleLogout={handleLogout}
+                          onOpenAuthModal={() => setIsAuthModalOpen(true)}
+                          wishlistItems={wishlistItems}
+                          onRemoveFromWishlist={handleRemoveFromWishlist}
+                        />
                       </div>
                     }
                   />
+                  <Route path="/delivery-info" element={<div style={{ marginTop: topSpace }}><LocalDeliveryPage /></div>} />
+                  <Route path="/returns-exchanges" element={<div style={{ marginTop: topSpace }}><ReturnsExchangesPage /></div>} />
+                  <Route path="/privacy-policy" element={<div style={{ marginTop: topSpace }}><PrivacyPolicyPage /></div>} />
+                  <Route path="/terms-of-service" element={<div style={{ marginTop: topSpace }}><TermsOfServicePage /></div>} />
                 </Routes>
               </div>
 

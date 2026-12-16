@@ -48,12 +48,82 @@ export default function Cart({
     item.cartKey ||
     `${item.productId || item._id || 'item'}_${item.colorName || item.selectedColor || 'Default'}_${item.size || item.selectedSize || 'M'}_${idx}`;
 
+  const findMatchedProduct = (item) => {
+    const prodId = item.productId || item._id;
+    if (!Array.isArray(allProducts)) return null;
+    return (
+      allProducts.find(
+        (p) =>
+          (prodId && String(p._id || p.id) === String(prodId)) ||
+          (!prodId && item.name && String(p.name || '').toLowerCase() === String(item.name).toLowerCase())
+      ) || null
+    );
+  };
+
+  const getMaxAvailableStock = (item) => {
+    const matched = findMatchedProduct(item);
+    const sizeLabel = String(item.size || item.selectedSize || '').trim();
+    const colorLabel = String(item.colorName || item.selectedColor || '').trim();
+
+    if (matched) {
+      const cols = Array.isArray(matched.colors) ? matched.colors : [];
+      if (cols.length > 0) {
+        const colObj = cols.find(
+          (c) => String(c.colorName || '').trim().toLowerCase() === colorLabel.toLowerCase()
+        );
+        if (colObj) {
+          if (colObj.sizes && !Array.isArray(colObj.sizes) && typeof colObj.sizes === 'object') {
+            const matchedSizeKey = Object.keys(colObj.sizes).find(
+              (k) => String(k).toUpperCase() === sizeLabel.toUpperCase()
+            );
+            if (matchedSizeKey !== undefined) {
+              return Math.max(0, Number(colObj.sizes[matchedSizeKey]) || 0);
+            }
+          }
+          if (Array.isArray(colObj.sizes)) {
+            const foundSize = colObj.sizes.find(
+              (s) => String(s.size || s.name || '').toUpperCase() === sizeLabel.toUpperCase()
+            );
+            if (foundSize) {
+              return Math.max(
+                0,
+                Number(foundSize.stock ?? foundSize.quantity ?? foundSize.qty ?? 0) || 0
+              );
+            }
+          }
+          if (colObj.stock !== undefined || colObj.quantity !== undefined) {
+            return Math.max(0, Number(colObj.stock ?? colObj.quantity ?? 0) || 0);
+          }
+        }
+      }
+
+      if (Array.isArray(matched.variants) && matched.variants.length > 0) {
+        const variant = matched.variants.find(
+          (v) =>
+            String(v.color || v.colorName || '').trim().toLowerCase() ===
+              colorLabel.toLowerCase() &&
+            String(v.size || '').toUpperCase() === sizeLabel.toUpperCase()
+        );
+        if (variant) {
+          return Math.max(0, Number(variant.stock ?? variant.quantity ?? 0) || 0);
+        }
+      }
+
+      if (matched.stock !== undefined || matched.quantity !== undefined) {
+        return Math.max(0, Number(matched.stock ?? matched.quantity ?? 0) || 0);
+      }
+    }
+
+    if (item.maxStock !== undefined && item.maxStock !== null) {
+      return Math.max(0, Number(item.maxStock) || 0);
+    }
+
+    return null;
+  };
+
   const resolveItemImage = (item) => {
     if (item.image && String(item.image).trim() !== '') return item.image;
-    const prodId = item.productId || item._id;
-    const matched = Array.isArray(allProducts)
-      ? allProducts.find((p) => String(p._id || p.id) === String(prodId))
-      : null;
+    const matched = findMatchedProduct(item);
 
     if (matched) {
       const colName = item.colorName || item.selectedColor;
@@ -93,7 +163,7 @@ export default function Cart({
     const unitPrice = Number(
       item.isOnSale && item.salePrice ? item.salePrice : item.price || 0
     );
-    const qty = Number(item.quantity) || 1;
+    const qty = Math.max(1, Number(item.quantity) || 1);
     return sum + unitPrice * qty;
   }, 0);
 
@@ -153,6 +223,7 @@ export default function Cart({
   };
 
   const handleProceedToCheckout = () => {
+    if (!cartItems || cartItems.length === 0) return;
     if (!isAuthenticated) {
       if (typeof onRequireAuth === 'function') {
         onRequireAuth();
@@ -232,11 +303,13 @@ export default function Cart({
         <span style={{ color: '#9CA3AF', fontSize: '16px' }}>›</span>
 
         <div
+          onClick={handleProceedToCheckout}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
-            opacity: 0.45,
+            opacity: cartItems && cartItems.length > 0 ? 0.85 : 0.45,
+            cursor: cartItems && cartItems.length > 0 ? 'pointer' : 'default',
           }}
         >
           <span
@@ -373,7 +446,7 @@ export default function Cart({
             {cartItems.map((item, idx) => {
               const key = getItemKey(item, idx);
               const prodId = item.productId || item._id;
-              const qty = Number(item.quantity) || 1;
+              const qty = Math.max(1, Number(item.quantity) || 1);
               const hasSale = Boolean(item.isOnSale && item.salePrice);
               const regularPrice = Number(item.price || 0);
               const effectivePrice = hasSale ? Number(item.salePrice) : regularPrice;
@@ -386,10 +459,23 @@ export default function Cart({
               const sizeLabel = item.size || item.selectedSize || 'M';
               const colorLabel = item.colorName || item.selectedColor || 'Default';
               const imgSrc = resolveItemImage(item);
+              const maxStock = getMaxAvailableStock(item);
+              const isMinusDisabled = qty <= 1;
+              const isPlusDisabled = maxStock !== null && qty >= maxStock;
 
               const handleGoToProductDetail = () => {
                 if (!prodId) return;
                 navigate(`/product/${prodId}`);
+              };
+
+              const handleDecreaseQty = () => {
+                if (isMinusDisabled) return;
+                onUpdateQuantity?.(item, -1);
+              };
+
+              const handleIncreaseQty = () => {
+                if (isPlusDisabled) return;
+                onUpdateQuantity?.(item, 1);
               };
 
               return (
@@ -492,7 +578,8 @@ export default function Cart({
                         >
                           <button
                             type="button"
-                            onClick={() => onUpdateQuantity?.(item, -1)}
+                            onClick={handleDecreaseQty}
+                            disabled={isMinusDisabled}
                             aria-label="Decrease quantity"
                             style={{
                               width: '30px',
@@ -501,7 +588,8 @@ export default function Cart({
                               background: '#FFFFFF',
                               color: '#374151',
                               fontSize: '15px',
-                              cursor: 'pointer',
+                              cursor: isMinusDisabled ? 'not-allowed' : 'pointer',
+                              opacity: isMinusDisabled ? 0.45 : 1,
                             }}
                           >
                             -
@@ -518,8 +606,14 @@ export default function Cart({
                           </span>
                           <button
                             type="button"
-                            onClick={() => onUpdateQuantity?.(item, 1)}
+                            onClick={handleIncreaseQty}
+                            disabled={isPlusDisabled}
                             aria-label="Increase quantity"
+                            title={
+                              isPlusDisabled
+                                ? `Maximum available stock (${maxStock}) reached`
+                                : 'Increase quantity'
+                            }
                             style={{
                               width: '30px',
                               height: '100%',
@@ -527,7 +621,8 @@ export default function Cart({
                               background: '#FFFFFF',
                               color: '#374151',
                               fontSize: '15px',
-                              cursor: 'pointer',
+                              cursor: isPlusDisabled ? 'not-allowed' : 'pointer',
+                              opacity: isPlusDisabled ? 0.45 : 1,
                             }}
                           >
                             +
@@ -611,29 +706,29 @@ export default function Cart({
 
             {/* Add Coupons Accordion */}
             <div style={{ borderBottom: '1px solid #E5E7EB', padding: '14px 0' }}>
-                        <button
-                        type="button"
-                        onClick={() => setIsCouponOpen((prev) => !prev)}
-                        style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            background: 'none',
-                            border: 'none',
-                            outline: 'none',
-                            boxShadow: 'none',
-                            WebkitTapHighlightColor: 'transparent',
-                            padding: 0,
-                            fontSize: '13.5px',
-                            fontWeight: '500',
-                            color: '#1F2937',
-                            cursor: 'pointer',
-                        }}
-                        >
-                        <span>Add coupons</span>
-                        <span>{isCouponOpen ? '˄' : '˅'}</span>
-                        </button>
+              <button
+                type="button"
+                onClick={() => setIsCouponOpen((prev) => !prev)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  background: 'none',
+                  border: 'none',
+                  outline: 'none',
+                  boxShadow: 'none',
+                  WebkitTapHighlightColor: 'transparent',
+                  padding: 0,
+                  fontSize: '13.5px',
+                  fontWeight: '500',
+                  color: '#1F2937',
+                  cursor: 'pointer',
+                }}
+              >
+                <span>Add coupons</span>
+                <span>{isCouponOpen ? '˄' : '˅'}</span>
+              </button>
 
               {isCouponOpen && (
                 <form onSubmit={handleApplyCoupon} style={{ marginTop: '12px' }}>
@@ -668,13 +763,26 @@ export default function Cart({
                     </button>
                   </div>
                   {couponError && (
-                    <div style={{ color: '#DC2626', fontSize: '12px', marginTop: '6px' }}>
+                    <div
+                      style={{
+                        color: '#DC2626',
+                        fontSize: '12px',
+                        marginTop: '6px',
+                      }}
+                    >
                       {couponError}
                     </div>
                   )}
                   {appliedCoupon && (
-                    <div style={{ color: '#059669', fontSize: '12px', marginTop: '6px' }}>
-                      Applied {appliedCoupon.code} (-LKR{formatLKR(appliedCoupon.amount)})
+                    <div
+                      style={{
+                        color: '#059669',
+                        fontSize: '12px',
+                        marginTop: '6px',
+                      }}
+                    >
+                      Applied {appliedCoupon.code} (-LKR
+                      {formatLKR(appliedCoupon.amount)})
                     </div>
                   )}
                 </form>
@@ -735,10 +843,22 @@ export default function Cart({
                 padding: '16px 0',
               }}
             >
-              <span style={{ fontSize: '15px', fontWeight: '700', color: '#111827' }}>
+              <span
+                style={{
+                  fontSize: '15px',
+                  fontWeight: '700',
+                  color: '#111827',
+                }}
+              >
                 Estimated total
               </span>
-              <span style={{ fontSize: '20px', fontWeight: '700', color: '#111827' }}>
+              <span
+                style={{
+                  fontSize: '20px',
+                  fontWeight: '700',
+                  color: '#111827',
+                }}
+              >
                 LKR{formatLKR(estimatedTotal)}
               </span>
             </div>

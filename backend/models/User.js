@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const addressSchema = new mongoose.Schema({
-  label: { type: String, default: 'Home' }, // e.g., Home, Office
+  label: { type: String, default: 'Home' },
   firstName: { type: String, required: true },
   lastName: { type: String, required: true },
   street: { type: String, required: true },
@@ -19,7 +19,10 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   phone: { type: String, default: '' },
   role: { type: String, enum: ['customer', 'admin'], default: 'customer' },
-  addresses: [addressSchema] // Multiple addresses save panra array
+  addresses: [addressSchema],
+  isBlocked: { type: Boolean, default: false },
+  blockedReason: { type: String, default: '' },
+  blockedAt: { type: Date, default: null }
 }, { timestamps: true });
 
 module.exports = mongoose.model('User', userSchema);

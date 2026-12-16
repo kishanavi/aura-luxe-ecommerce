@@ -5,6 +5,14 @@ import { useNavigate } from 'react-router-dom';
 const FALLBACK_PLACEHOLDER =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='150' viewBox='0 0 120 150'%3E%3Crect width='120' height='150' fill='%23F3F4F6'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%239CA3AF' font-family='sans-serif' font-size='12'%3ENo Image%3C/text%3E%3C/svg%3E";
 
+function notifyWishlistUpdated() {
+  try {
+    window.dispatchEvent(new Event('wishlistUpdated'));
+  } catch {
+    // ignore event errors
+  }
+}
+
 function CustomCheckbox({ checked, onChange, ariaLabel }) {
   return (
     <button
@@ -72,11 +80,18 @@ export default function Wishlist({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const hasSession = Boolean(isAuthenticated) || Boolean(localStorage.getItem('token'));
+  useEffect(() => {
+    notifyWishlistUpdated();
+  }, [wishlistItems]);
+
+  const hasSession =
+    Boolean(isAuthenticated) || Boolean(localStorage.getItem('token'));
 
   const getItemKey = (item, idx = 0) =>
     item.wishlistKey ||
-    `${item.productId || item._id || 'item'}_${item.selectedColor || 'none'}_${item.selectedSize || 'none'}_${idx}`;
+    `${item.productId || item._id || 'item'}_${item.selectedColor || 'none'}_${
+      item.selectedSize || 'none'
+    }_${idx}`;
 
   useEffect(() => {
     const validKeys = new Set(
@@ -115,7 +130,9 @@ export default function Wishlist({
       const targetCol = selectedColObj || colors[0];
       const colImg =
         targetCol?.images?.[0]?.url ||
-        (typeof targetCol?.images?.[0] === 'string' ? targetCol.images[0] : '') ||
+        (typeof targetCol?.images?.[0] === 'string'
+          ? targetCol.images[0]
+          : '') ||
         targetCol?.image;
 
       if (colImg) return colImg;
@@ -138,7 +155,9 @@ export default function Wishlist({
     Boolean(item.selectedSize) &&
     Boolean(item.selectedColor);
 
-  const allKeys = (wishlistItems || []).map((item, idx) => getItemKey(item, idx));
+  const allKeys = (wishlistItems || []).map((item, idx) =>
+    getItemKey(item, idx)
+  );
   const isAllSelected =
     allKeys.length > 0 && allKeys.every((key) => selectedKeys.includes(key));
 
@@ -156,6 +175,20 @@ export default function Wishlist({
     );
   };
 
+  const handleSingleRemove = (item) => {
+    if (typeof onRemoveFromWishlist === 'function') {
+      onRemoveFromWishlist(item);
+    }
+    notifyWishlistUpdated();
+  };
+
+  const handleSingleMoveToCart = (item, imgSrc) => {
+    if (typeof onMoveToCart === 'function') {
+      onMoveToCart({ ...item, image: imgSrc });
+    }
+    notifyWishlistUpdated();
+  };
+
   const handleApplyBulkAction = () => {
     if (!bulkAction || selectedKeys.length === 0) return;
 
@@ -169,6 +202,7 @@ export default function Wishlist({
           onRemoveFromWishlist(item);
         }
       });
+      notifyWishlistUpdated();
       setSelectedKeys([]);
       setBulkAction('');
     } else if (bulkAction === 'add-to-cart') {
@@ -189,6 +223,7 @@ export default function Wishlist({
           onMoveToCart({ ...item, image: resolveImage(item) });
         }
       });
+      notifyWishlistUpdated();
 
       setSelectedKeys([]);
       setBulkAction('');
@@ -216,6 +251,7 @@ export default function Wishlist({
       readyItems.forEach((item) => {
         onMoveToCart({ ...item, image: resolveImage(item) });
       });
+      notifyWishlistUpdated();
       setTopMessage({
         type: 'success',
         text: 'All items have been added to your cart.',
@@ -279,8 +315,8 @@ export default function Wishlist({
             lineHeight: 1.5,
           }}
         >
-          If you do not sign-up or log in to your account right now , you will probably
-          lose your list after leaving the site.
+          If you do not sign-up or log in to your account right now , you will
+          probably lose your list after leaving the site.
         </p>
 
         <div
@@ -332,7 +368,6 @@ export default function Wishlist({
     );
   };
 
-  // 1. Empty Wishlist State
   if (!wishlistItems || wishlistItems.length === 0) {
     return (
       <div
@@ -425,7 +460,6 @@ export default function Wishlist({
     );
   }
 
-  // 2. Populated Wishlist State
   return (
     <div
       style={{
@@ -559,9 +593,7 @@ export default function Wishlist({
                     />
                     <button
                       type="button"
-                      onClick={() =>
-                        onRemoveFromWishlist && onRemoveFromWishlist(item)
-                      }
+                      onClick={() => handleSingleRemove(item)}
                       aria-label={`Remove ${item.name}`}
                       title="Remove"
                       style={{
@@ -632,7 +664,9 @@ export default function Wishlist({
                         }}
                       >
                         <strong>Size:</strong> {item.selectedSize}
-                        {item.selectedColor ? ` • Color: ${item.selectedColor}` : ''}
+                        {item.selectedColor
+                          ? ` • Color: ${item.selectedColor}`
+                          : ''}
                       </div>
                     )}
 
@@ -659,10 +693,7 @@ export default function Wishlist({
                   {hasOptions ? (
                     <button
                       type="button"
-                      onClick={() =>
-                        onMoveToCart &&
-                        onMoveToCart({ ...item, image: imgSrc })
-                      }
+                      onClick={() => handleSingleMoveToCart(item, imgSrc)}
                       onMouseEnter={() => setHoveredBtn(rowBtnId)}
                       onMouseLeave={() => setHoveredBtn(null)}
                       style={getActionButtonStyle(rowBtnId, false)}

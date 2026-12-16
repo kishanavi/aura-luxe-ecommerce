@@ -102,7 +102,6 @@ export default function Navbar({
     { name: 'CASUAL WEAR', href: '/casual-wear' },
     { name: 'ACCESSORIES', href: '/accessories' },
     { name: 'SLIPPERS', href: '/slippers' },
-    { name: 'VOUCHERS', href: '/vouchers' },
     { name: '', href: '/sale', badge: 'SALE' },
     { name: 'ACCOUNT', href: '/account' },
     { name: 'WISHLIST', href: '/wishlist' },

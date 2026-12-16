@@ -3,18 +3,45 @@ const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-// --- AUTH MIDDLEWARE (Token verify panna) ---
-const verifyToken = (req, res, next) => {
+const JWT_SECRET = process.env.JWT_SECRET || 'secretkey123';
+
+// --- AUTH MIDDLEWARE (Token + isBlocked verify panna) ---
+const verifyToken = async (req, res, next) => {
   const token = req.header('Authorization');
   if (!token) return res.status(401).json({ message: 'Access Denied! No token provided.' });
 
   try {
-    const verified = jwt.verify(token.replace('Bearer ', ''), process.env.JWT_SECRET || 'secretkey123');
+    const verified = jwt.verify(token.replace('Bearer ', ''), JWT_SECRET);
     req.user = verified;
+
+    // Admin portal static token-க்கு DB user lookup தேவையில்லை
+    if (verified.id !== 'admin_portal') {
+      const dbUser = await User.findById(verified.id).select('isBlocked role').lean();
+      if (!dbUser) {
+        return res.status(401).json({ message: 'User not found!' });
+      }
+      if (dbUser.isBlocked) {
+        return res.status(403).json({
+          message: 'Your account has been blocked by the administrator.',
+        });
+      }
+      req.user.role = dbUser.role || verified.role;
+    }
+
     next();
   } catch (err) {
     res.status(400).json({ message: 'Invalid Token!' });
   }
+};
+
+// --- ADMIN MIDDLEWARE (Token + role === 'admin' verify panna) ---
+const verifyAdmin = (req, res, next) => {
+  verifyToken(req, res, () => {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ message: 'Access Denied! Admins only.' });
+    }
+    next();
+  });
 };
 
 // 1. SIGN UP ROUTE (US-01)
@@ -33,15 +60,14 @@ router.post('/signup', async (req, res) => {
     const newUser = new User({
       name,
       email,
-      password: hashedPassword
+      password: hashedPassword,
     });
 
     await newUser.save();
 
-    // --- EXTRA CODE ADDED: Signup aanavudane Token & User details anuppa ---
     const token = jwt.sign(
       { id: newUser._id, role: newUser.role },
-      process.env.JWT_SECRET || 'secretkey123',
+      JWT_SECRET,
       { expiresIn: '1d' }
     );
 
@@ -52,17 +78,15 @@ router.post('/signup', async (req, res) => {
         id: newUser._id,
         name: newUser.name,
         email: newUser.email,
-        role: newUser.role
-      }
+        role: newUser.role,
+      },
     });
-    // ----------------------------------------------------------------------
-
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// 2. LOGIN ROUTE (US-01)
+// 2. CUSTOMER / USER LOGIN ROUTE (US-01)
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -77,9 +101,15 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ message: 'Invalid email or password!' });
     }
 
+    if (user.isBlocked) {
+      return res.status(403).json({
+        message: 'Your account has been blocked by the administrator.',
+      });
+    }
+
     const token = jwt.sign(
-      { id: user._id, role: user.role }, 
-      process.env.JWT_SECRET || 'secretkey123', 
+      { id: user._id, role: user.role },
+      JWT_SECRET,
       { expiresIn: '1d' }
     );
 
@@ -90,12 +120,45 @@ router.post('/login', async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role
-      }
+        role: user.role,
+      },
     });
-
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// 2B. ADMIN LOGIN ROUTE (JWT Token with role: 'admin')
+router.post('/admin-login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    const adminEmail = (process.env.ADMIN_EMAIL || 'admin@auraluxe.com').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@2026!Secure';
+
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (normalizedEmail !== adminEmail || password !== adminPassword) {
+      return res.status(401).json({ message: 'Invalid Admin Email or Password. Please try again.' });
+    }
+
+    const token = jwt.sign(
+      { id: 'admin_portal', email: adminEmail, role: 'admin' },
+      JWT_SECRET,
+      { expiresIn: '1d' }
+    );
+
+    return res.status(200).json({
+      message: 'Admin login successful!',
+      token,
+      user: {
+        id: 'admin_portal',
+        name: 'Store Admin',
+        email: adminEmail,
+        role: 'admin',
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ message: 'Admin login failed', error: err.message });
   }
 });
 
@@ -114,7 +177,7 @@ router.get('/profile', verifyToken, async (req, res) => {
 router.put('/profile', verifyToken, async (req, res) => {
   try {
     const { firstName, lastName, name, email, currentPassword, newPassword } = req.body;
-    
+
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ message: 'User not found!' });
 
@@ -123,7 +186,6 @@ router.put('/profile', verifyToken, async (req, res) => {
     if (name !== undefined) user.name = name;
     if (email !== undefined) user.email = email;
 
-    // Password change request iruntha
     if (newPassword && newPassword.trim() !== '') {
       if (newPassword.length < 8) {
         return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
@@ -140,7 +202,15 @@ router.put('/profile', verifyToken, async (req, res) => {
     }
 
     await user.save();
-    res.status(200).json({ message: 'Profile updated successfully!', user: { name: user.name, email: user.email, firstName: user.firstName, lastName: user.lastName } });
+    res.status(200).json({
+      message: 'Profile updated successfully!',
+      user: {
+        name: user.name,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      },
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -154,9 +224,8 @@ router.post('/address', verifyToken, async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ message: 'User not found!' });
 
-    // Oru vela ithu default address-ah iruntha, maththa addresses-oda default-ah false aakkidalam
     if (isDefault) {
-      user.addresses.forEach(addr => addr.isDefault = false);
+      user.addresses.forEach((addr) => (addr.isDefault = false));
     }
 
     user.addresses.push({ label, firstName, lastName, street, city, postalCode, phone, isDefault });
@@ -174,7 +243,7 @@ router.delete('/address/:addressId', verifyToken, async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ message: 'User not found!' });
 
-    user.addresses = user.addresses.filter(addr => addr._id.toString() !== req.params.addressId);
+    user.addresses = user.addresses.filter((addr) => addr._id.toString() !== req.params.addressId);
     await user.save();
 
     res.status(200).json({ message: 'Address deleted successfully!', addresses: user.addresses });
@@ -184,3 +253,5 @@ router.delete('/address/:addressId', verifyToken, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.verifyToken = verifyToken;
+module.exports.verifyAdmin = verifyAdmin;

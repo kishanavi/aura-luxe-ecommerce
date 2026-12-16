@@ -1,48 +1,87 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import API from '../services/api';
 
 const FALLBACK_PLACEHOLDER =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='150' viewBox='0 0 120 150'%3E%3Crect width='120' height='150' fill='%23F3F4F6'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%239CA3AF' font-family='sans-serif' font-size='12'%3ENo Image%3C/text%3E%3C/svg%3E";
 
-const getUserWishlistKey = (userObj) => {
-  const idPart =
-    userObj?._id ||
-    userObj?.id ||
-    userObj?.email;
-  return idPart
-    ? `user_${String(idPart).trim().toLowerCase()}_wishlist`
-    : 'guest_wishlistItems';
+const ORDER_STATUS_STYLES = {
+  Placed: {
+    bg: '#FEF3C7',
+    color: '#92400E',
+    border: '#FCD34D',
+    dot: '#D97706',
+  },
+  Shipped: {
+    bg: '#DBEAFE',
+    color: '#1E40AF',
+    border: '#93C5FD',
+    dot: '#2563EB',
+  },
+  'Out for Delivery': {
+    bg: '#EDE9FE',
+    color: '#5B21B6',
+    border: '#C4B5FD',
+    dot: '#7C3AED',
+  },
+  Delivered: {
+    bg: '#DCFCE7',
+    color: '#166534',
+    border: '#86EFAC',
+    dot: '#16A34A',
+  },
 };
 
-const readWishlistFromStorage = (userObj) => {
-  const targetKey = getUserWishlistKey(userObj);
+function readStoredWishlist() {
   try {
-    const raw = localStorage.getItem(targetKey);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    }
+    const saved = localStorage.getItem('wishlistItems');
+    return saved ? JSON.parse(saved) : [];
   } catch {
-    // ignore
+    return [];
   }
-  return [];
-};
+}
 
-const writeWishlistToStorage = (userObj, items) => {
-  const targetKey = getUserWishlistKey(userObj);
-  try {
-    const storageSafe = (items || []).map((item) => {
-      const isBase64 =
-        typeof item.image === 'string' && item.image.startsWith('data:image/');
-      return { ...item, image: isBase64 ? '' : item.image };
-    });
-    localStorage.setItem(targetKey, JSON.stringify(storageSafe));
-  } catch (err) {
-    console.warn('Error updating wishlist in localStorage:', err);
-  }
-};
+function OrderStatusBadge({ status }) {
+  const style = ORDER_STATUS_STYLES[status] || ORDER_STATUS_STYLES.Placed;
 
-export default function Account({ handleLogout, onOpenAuthModal }) {
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        padding: '3px 10px',
+        borderRadius: '999px',
+        backgroundColor: style.bg,
+        color: style.color,
+        border: `1px solid ${style.border}`,
+        fontSize: '12px',
+        fontWeight: '700',
+        letterSpacing: '0.02em',
+        lineHeight: 1.2,
+        verticalAlign: 'middle',
+      }}
+    >
+      <span
+        style={{
+          width: '6px',
+          height: '6px',
+          borderRadius: '50%',
+          backgroundColor: style.dot,
+          flexShrink: 0,
+        }}
+      />
+      {status}
+    </span>
+  );
+}
+
+export default function Account({
+  handleLogout,
+  onOpenAuthModal,
+  wishlistItems: propWishlistItems,
+  onRemoveFromWishlist,
+}) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -52,31 +91,28 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
       ? tab
       : 'details';
   });
-
-  const [userData, setUserData] = useState(() => {
-    try {
-      const savedUser = localStorage.getItem('user');
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
-      return null;
-    }
-  });
-
+  const [userData, setUserData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
-  const [wishlistItems, setWishlistItems] = useState(() => {
-    try {
-      const savedUser = localStorage.getItem('user');
-      const u = savedUser ? JSON.parse(savedUser) : null;
-      return readWishlistFromStorage(u);
-    } catch {
-      return [];
-    }
-  });
+  const [myOrders, setMyOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
 
+  const [myReviews, setMyReviews] = useState([]);
+  const [activeReviewTarget, setActiveReviewTarget] = useState(null);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+
+  const [localWishlistItems, setLocalWishlistItems] = useState(() =>
+    readStoredWishlist()
+  );
   const [allProducts, setAllProducts] = useState([]);
+
+  const wishlistItems = Array.isArray(propWishlistItems)
+    ? propWishlistItems
+    : localWishlistItems;
 
   useEffect(() => {
     const handleResize = () => {
@@ -86,7 +122,6 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // URL query (?tab=wishlist) மூலம் Back arrow திரும்ப வரும்போது சரியான tab திறக்கும்
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const tabFromQuery = params.get('tab');
@@ -98,32 +133,25 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
   }, [location.search]);
 
   useEffect(() => {
-    let activeUser = userData;
-    if (!activeUser) {
-      try {
-        const savedUser = localStorage.getItem('user');
-        activeUser = savedUser ? JSON.parse(savedUser) : null;
-      } catch {
-        activeUser = null;
-      }
-    }
-
     const syncWishlist = () => {
-      setWishlistItems(readWishlistFromStorage(activeUser));
+      setLocalWishlistItems(readStoredWishlist());
     };
 
     syncWishlist();
     window.addEventListener('storage', syncWishlist);
-    return () => window.removeEventListener('storage', syncWishlist);
+    window.addEventListener('wishlistUpdated', syncWishlist);
+    return () => {
+      window.removeEventListener('storage', syncWishlist);
+      window.removeEventListener('wishlistUpdated', syncWishlist);
+    };
   }, [activeTab, userData]);
 
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/products/get');
-        if (res.ok) {
-          const data = await res.json();
-          setAllProducts(Array.isArray(data) ? data : []);
+        const res = await API.get('/products/get');
+        if (res.data) {
+          setAllProducts(Array.isArray(res.data) ? res.data : []);
         }
       } catch (err) {
         console.error('Error fetching products for wishlist in account:', err);
@@ -173,37 +201,70 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
     fetchUserProfile(currentToken);
   }, []);
 
+  const fetchMyOrders = async () => {
+    const authToken = localStorage.getItem('token');
+    if (!authToken) return;
+
+    try {
+      setOrdersLoading(true);
+      const res = await API.get('/orders/my-orders', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const list = Array.isArray(res.data?.orders) ? res.data.orders : [];
+      setMyOrders(list);
+    } catch (err) {
+      console.error('Error fetching user orders:', err);
+      setMyOrders([]);
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
+  const fetchMyReviews = async () => {
+    const authToken = localStorage.getItem('token');
+    if (!authToken) return;
+
+    try {
+      const res = await API.get('/reviews/my-reviews', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      setMyReviews(Array.isArray(res.data?.reviews) ? res.data.reviews : []);
+    } catch (err) {
+      console.error('Error fetching user reviews:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'orders') return;
+    fetchMyOrders();
+    fetchMyReviews();
+  }, [activeTab]);
+
   const fetchUserProfile = async (authToken) => {
     try {
-      const res = await fetch('http://localhost:5000/api/auth/profile', {
+      const res = await API.get('/auth/profile', {
         headers: { Authorization: `Bearer ${authToken || token}` },
       });
-      const data = await res.json();
-
-      console.log('Backend Profile API Response:', data);
-
-      if (res.ok) {
-        const u = data.user || data.profile || data;
-        setUserData(u);
-        setWishlistItems(readWishlistFromStorage(u));
-        setProfileForm({
-          firstName: u.firstName || '',
-          lastName: u.lastName || '',
-          name: u.name || '',
-          email: u.email || '',
-          currentPassword: '',
-          newPassword: '',
-          confirmPassword: '',
-        });
-      } else {
-        if (res.status === 400 || res.status === 401) {
-          localStorage.removeItem('token');
-          if (onOpenAuthModal) onOpenAuthModal();
-          navigate('/');
-        }
-      }
+      const data = res.data;
+      const u = data.user || data.profile || data;
+      setUserData(u);
+      setProfileForm({
+        firstName: u.firstName || '',
+        lastName: u.lastName || '',
+        name: u.name || '',
+        email: u.email || '',
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      });
     } catch (err) {
       console.error('Error fetching profile:', err);
+      const status = err?.response?.status;
+      if (status === 400 || status === 401) {
+        localStorage.removeItem('token');
+        if (onOpenAuthModal) onOpenAuthModal();
+        navigate('/');
+      }
     } finally {
       setLoading(false);
     }
@@ -216,6 +277,58 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
     messageTimeoutRef.current = setTimeout(() => {
       setMessage({ type: '', text: '' });
     }, 3000);
+  };
+
+  const findExistingReview = (orderId, productId) =>
+    myReviews.find(
+      (rev) =>
+        String(rev.orderId) === String(orderId) &&
+        String(rev.productId) === String(productId)
+    );
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!activeReviewTarget) return;
+
+    if (reviewRating < 1 || reviewRating > 5) {
+      showNotification('error', 'Please select a star rating from 1 to 5.');
+      return;
+    }
+
+    if (!reviewComment.trim()) {
+      showNotification('error', 'Please enter a review comment.');
+      return;
+    }
+
+    const authToken = localStorage.getItem('token');
+    try {
+      setReviewSubmitting(true);
+      await API.post(
+        '/reviews',
+        {
+          orderId: activeReviewTarget.orderId,
+          productId: activeReviewTarget.productId,
+          rating: reviewRating,
+          comment: reviewComment.trim(),
+        },
+        {
+          headers: { Authorization: `Bearer ${authToken}` },
+        }
+      );
+
+      showNotification('success', 'Thank you! Your review has been submitted.');
+      setActiveReviewTarget(null);
+      setReviewRating(0);
+      setReviewComment('');
+      fetchMyReviews();
+    } catch (err) {
+      showNotification(
+        'error',
+        err?.response?.data?.message || 'Failed to submit review.'
+      );
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
   const handleOpenFullWishlistPage = () => {
@@ -268,22 +381,29 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
   };
 
   const handleRemoveWishlistItem = (targetItem, targetIdx) => {
+    if (typeof onRemoveFromWishlist === 'function') {
+      onRemoveFromWishlist(targetItem);
+      window.dispatchEvent(new Event('wishlistUpdated'));
+      showNotification('success', 'Removed item from wishlist.');
+      return;
+    }
+
     const targetKey = getWishlistItemKey(targetItem, targetIdx);
     const updated = wishlistItems.filter(
       (item, idx) => getWishlistItemKey(item, idx) !== targetKey
     );
-    setWishlistItems(updated);
-
-    let activeUser = userData;
-    if (!activeUser) {
-      try {
-        const savedUser = localStorage.getItem('user');
-        activeUser = savedUser ? JSON.parse(savedUser) : null;
-      } catch {
-        activeUser = null;
-      }
+    setLocalWishlistItems(updated);
+    try {
+      const storageSafe = updated.map((item) => {
+        const isBase64 =
+          typeof item.image === 'string' && item.image.startsWith('data:image/');
+        return { ...item, image: isBase64 ? '' : item.image };
+      });
+      localStorage.setItem('wishlistItems', JSON.stringify(storageSafe));
+      window.dispatchEvent(new Event('wishlistUpdated'));
+    } catch (err) {
+      console.warn('Error updating wishlistItems in localStorage:', err);
     }
-    writeWishlistToStorage(activeUser, updated);
     showNotification('success', 'Removed item from wishlist.');
   };
 
@@ -333,35 +453,30 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
     };
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/profile', {
-        method: 'PUT',
+      const res = await API.put('/auth/profile', payload, {
         headers: {
-          'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (res.ok) {
-        showNotification('success', 'Account details saved successfully!');
-        setProfileForm((prev) => ({
-          ...prev,
-          currentPassword: '',
-          newPassword: '',
-          confirmPassword: '',
-        }));
-        setFormErrors({});
-        fetchUserProfile();
+      const data = res.data;
 
-        if (topRef.current) {
-          topRef.current.scrollIntoView({ behavior: 'smooth' });
-        }
-      } else {
-        showNotification('error', data.message || 'Update failed!');
-        if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth' });
+      showNotification('success', data.message || 'Account details saved successfully!');
+      setProfileForm((prev) => ({
+        ...prev,
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      }));
+      setFormErrors({});
+      fetchUserProfile();
+
+      if (topRef.current) {
+        topRef.current.scrollIntoView({ behavior: 'smooth' });
       }
     } catch (err) {
-      showNotification('error', 'Server error while updating profile.');
+      const errMsg =
+        err?.response?.data?.message || 'Server error while updating profile.';
+      showNotification('error', errMsg);
       if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   };
@@ -369,53 +484,52 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
   const handleAddAddress = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch('http://localhost:5000/api/auth/address', {
-        method: 'POST',
+      const res = await API.post('/auth/address', addressForm, {
         headers: {
-          'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(addressForm),
       });
-      const data = await res.json();
-      if (res.ok) {
-        showNotification('success', 'Address added successfully!');
-        setShowAddressForm(false);
-        setAddressForm({
-          label: 'Home',
-          firstName: '',
-          lastName: '',
-          street: '',
-          city: '',
-          postalCode: '',
-          phone: '',
-          isDefault: false,
-        });
-        fetchUserProfile();
-        if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth' });
-      } else {
-        showNotification('error', data.message || 'Failed to add address.');
-      }
+      const data = res.data;
+
+      showNotification('success', data.message || 'Address added successfully!');
+      setShowAddressForm(false);
+      setAddressForm({
+        label: 'Home',
+        firstName: '',
+        lastName: '',
+        street: '',
+        city: '',
+        postalCode: '',
+        phone: '',
+        isDefault: false,
+      });
+      fetchUserProfile();
+      if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth' });
     } catch (err) {
-      showNotification('error', 'Server error while adding address.');
+      const errMsg =
+        err?.response?.data?.message || 'Failed to add address.';
+      showNotification('error', errMsg);
     }
   };
 
   const handleDeleteAddress = async (addressId) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/auth/address/${addressId}`, {
-        method: 'DELETE',
+      await API.delete(`/auth/address/${addressId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) {
-        showNotification('success', 'Address removed!');
-        fetchUserProfile();
-        if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth' });
-      }
+      showNotification('success', 'Address removed!');
+      fetchUserProfile();
+      if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth' });
     } catch (err) {
       console.error('Error deleting address:', err);
     }
   };
+
+  const formatLKR = (amount) =>
+    `LKR${Number(amount || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
 
   if (loading) {
     return (
@@ -470,7 +584,26 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
         backgroundColor: '#FFFFFF',
       }}
     >
-      {/* Page Heading */}
+      <style>{`
+        @keyframes orderSkeletonPulse {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        .order-skeleton-box {
+          background: linear-gradient(90deg, #F3F4F6 25%, #E5E7EB 50%, #F3F4F6 75%);
+          background-size: 200% 100%;
+          animation: orderSkeletonPulse 1.4s ease-in-out infinite;
+          border-radius: 4px;
+        }
+        .review-comment-textarea {
+          background-color: #FFFFFF !important;
+          color: #111827 !important;
+        }
+        .review-comment-textarea::placeholder {
+          color: #6B7280 !important;
+        }
+      `}</style>
+
       <h1
         style={{
           fontSize: isMobile ? '26px' : '32px',
@@ -498,7 +631,6 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
         </div>
       )}
 
-      {/* Main Layout Container */}
       <div
         style={{
           display: 'flex',
@@ -519,7 +651,6 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
             boxSizing: 'border-box',
           }}
         >
-          {/* User Profile Header */}
           <div
             style={{
               display: 'flex',
@@ -554,7 +685,6 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
             </div>
           </div>
 
-          {/* Navigation Menu */}
           <div
             style={{
               display: 'flex',
@@ -613,7 +743,6 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
               );
             })}
 
-            {/* Logout Button */}
             <button
               onClick={handleLogout}
               style={{
@@ -704,24 +833,454 @@ export default function Account({ handleLogout, onOpenAuthModal }) {
 
           {activeTab === 'orders' && (
             <div style={{ width: '100%', boxSizing: 'border-box' }}>
-              <p style={{ margin: '0 0 20px 0', color: '#555', fontSize: '15px', lineHeight: '1.6' }}>
-                No order has been made yet. Once you purchase items from our collection, your order history will appear here.
-              </p>
-              <button
-                onClick={() => navigate('/')}
-                style={{
-                  backgroundColor: '#1E1E1E',
-                  color: '#FFF',
-                  border: 'none',
-                  padding: '12px 24px',
-                  fontSize: '13px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  borderRadius: '4px',
-                }}
-              >
-                BROWSE PRODUCTS
-              </button>
+              {ordersLoading ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  {[0, 1].map((skeletonIdx) => (
+                    <div
+                      key={skeletonIdx}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '20px',
+                        padding: '18px 24px',
+                        border: '1px solid #E5E7EB',
+                        borderRadius: '6px',
+                        backgroundColor: '#FFFFFF',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1 }}>
+                        <div
+                          className="order-skeleton-box"
+                          style={{ width: '58px', height: '72px', flexShrink: 0 }}
+                        />
+                        <div
+                          className="order-skeleton-box"
+                          style={{ width: '58px', height: '72px', flexShrink: 0 }}
+                        />
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                            flex: 1,
+                            maxWidth: '280px',
+                          }}
+                        >
+                          <div className="order-skeleton-box" style={{ height: '16px', width: '65%' }} />
+                          <div className="order-skeleton-box" style={{ height: '14px', width: '48%' }} />
+                          <div className="order-skeleton-box" style={{ height: '14px', width: '78%' }} />
+                        </div>
+                      </div>
+                      <div
+                        className="order-skeleton-box"
+                        style={{ height: '16px', width: '42px', flexShrink: 0 }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : myOrders.length === 0 ? (
+                <div>
+                  <p style={{ margin: '0 0 20px 0', color: '#555', fontSize: '15px', lineHeight: '1.6' }}>
+                    No order has been made yet. Once you purchase items from our collection, your order history will appear here.
+                  </p>
+                  <button
+                    onClick={() => navigate('/')}
+                    style={{
+                      backgroundColor: '#1E1E1E',
+                      color: '#FFF',
+                      border: 'none',
+                      padding: '12px 24px',
+                      fontSize: '13px',
+                      fontWeight: '700',
+                      cursor: 'pointer',
+                      borderRadius: '4px',
+                    }}
+                  >
+                    BROWSE PRODUCTS
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <h2 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#111111' }}>
+                      Orders ({myOrders.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fetchMyOrders();
+                        fetchMyReviews();
+                      }}
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        color: '#111111',
+                        border: '1px solid #D1D5DB',
+                        padding: '7px 14px',
+                        fontSize: '12px',
+                        fontWeight: '600',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Refresh Status
+                    </button>
+                  </div>
+
+                  {myOrders.map((ord) => {
+                    const orderItemsList = Array.isArray(ord.items) ? ord.items : [];
+                    const varietyImages = orderItemsList.map(
+                      (it) => it.image || resolveWishlistImage(it) || FALLBACK_PLACEHOLDER
+                    );
+
+                    const dateLabel = ord.createdAt
+                      ? new Date(ord.createdAt).toLocaleDateString('en-US', {
+                          month: 'long',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })
+                      : '—';
+
+                    const totalItemsCount = orderItemsList.reduce(
+                      (sum, it) => sum + (Number(it.quantity) || 1),
+                      0
+                    );
+
+                    const displayOrderStatus = ord.orderStatus || 'Placed';
+
+                    return (
+                      <div
+                        key={ord._id || ord.orderNumber}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          padding: '18px 24px',
+                          border: '1px solid #D1D5DB',
+                          borderRadius: '6px',
+                          backgroundColor: '#FFFFFF',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '20px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '20px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              {(varietyImages.length > 0
+                                ? varietyImages
+                                : [FALLBACK_PLACEHOLDER]
+                              ).map((imgSrc, imgIdx) => (
+                                <img
+                                  key={`${ord._id || ord.orderNumber}-img-${imgIdx}`}
+                                  src={imgSrc}
+                                  alt={orderItemsList[imgIdx]?.name || 'Order item'}
+                                  style={{
+                                    width: '58px',
+                                    height: '72px',
+                                    objectFit: 'cover',
+                                    borderRadius: '4px',
+                                    backgroundColor: '#F9FAFB',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              ))}
+                            </div>
+                            <div>
+                              <div
+                                style={{
+                                  fontSize: '16px',
+                                  fontWeight: '700',
+                                  color: '#111111',
+                                  marginBottom: '4px',
+                                }}
+                              >
+                                {dateLabel}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: '14px',
+                                  color: '#374151',
+                                  marginBottom: '6px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <span style={{ fontWeight: '600', color: '#374151' }}>Status:</span>
+                                <OrderStatusBadge status={displayOrderStatus} />
+                              </div>
+                              <div style={{ fontSize: '14px', color: '#374151' }}>
+                                {formatLKR(ord.total)} for {totalItemsCount}{' '}
+                                {totalItemsCount === 1 ? 'item' : 'items'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                              navigate(`/orders/${ord.orderNumber || ord._id}`, {
+                                state: { order: ord },
+                              });
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.backgroundColor = '#111111';
+                              e.currentTarget.style.color = '#FFFFFF';
+                              e.currentTarget.style.padding = '8px 16px';
+                              e.currentTarget.style.borderRadius = '4px';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.backgroundColor = 'transparent';
+                              e.currentTarget.style.color = '#111111';
+                              e.currentTarget.style.padding = '6px 10px';
+                              e.currentTarget.style.borderRadius = '0px';
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: '#111111',
+                              fontSize: '14px',
+                              fontWeight: '600',
+                              cursor: 'pointer',
+                              padding: '6px 10px',
+                              whiteSpace: 'nowrap',
+                              transition: 'all 0.2s ease',
+                            }}
+                          >
+                            View
+                          </button>
+                        </div>
+
+                        {displayOrderStatus === 'Delivered' && orderItemsList.length > 0 && (
+                          <div
+                            style={{
+                              width: '100%',
+                              marginTop: '14px',
+                              paddingTop: '14px',
+                              borderTop: '1px dashed #E5E7EB',
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: '12.5px',
+                                fontWeight: '700',
+                                color: '#166534',
+                                marginBottom: '8px',
+                              }}
+                            >
+                              Delivered Items — Rate & Review
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              {orderItemsList.map((it, itemIdx) => {
+                                const prodId = it.productId || it._id;
+                                const existingRev = prodId
+                                  ? findExistingReview(ord._id, prodId)
+                                  : null;
+                                const isFormOpen =
+                                  activeReviewTarget &&
+                                  String(activeReviewTarget.orderId) === String(ord._id) &&
+                                  String(activeReviewTarget.productId) === String(prodId);
+
+                                return (
+                                  <div key={`${ord._id}-rev-${prodId || itemIdx}`}>
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: '12px',
+                                        flexWrap: 'wrap',
+                                        fontSize: '13.5px',
+                                      }}
+                                    >
+                                      <span>
+                                        <strong>{it.name}</strong>
+                                        {it.size ? ` (${it.size})` : ''}
+                                      </span>
+
+                                      {existingRev ? (
+                                        <span
+                                          style={{
+                                            fontSize: '12px',
+                                            fontWeight: '700',
+                                            color: '#15803D',
+                                            backgroundColor: '#F0FDF4',
+                                            border: '1px solid #BBF7D0',
+                                            padding: '4px 10px',
+                                            borderRadius: '999px',
+                                          }}
+                                        >
+                                          Reviewed ★ {existingRev.rating}/5
+                                        </span>
+                                      ) : (
+                                        prodId && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (isFormOpen) {
+                                                setActiveReviewTarget(null);
+                                              } else {
+                                                setActiveReviewTarget({
+                                                  orderId: ord._id,
+                                                  orderNumber: ord.orderNumber,
+                                                  productId: prodId,
+                                                  productName: it.name,
+                                                });
+                                                setReviewRating(0);
+                                                setReviewComment('');
+                                              }
+                                            }}
+                                            style={{
+                                              backgroundColor: '#111827',
+                                              color: '#FFFFFF',
+                                              border: 'none',
+                                              borderRadius: '4px',
+                                              padding: '6px 12px',
+                                              fontSize: '12px',
+                                              fontWeight: '600',
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            {isFormOpen ? 'Close' : 'Write a Review'}
+                                          </button>
+                                        )
+                                      )}
+                                    </div>
+
+                                    {isFormOpen && (
+                                      <form
+                                        onSubmit={handleReviewSubmit}
+                                        style={{
+                                          marginTop: '10px',
+                                          padding: '16px',
+                                          backgroundColor: '#FAFAFA',
+                                          border: '1px solid #D1D5DB',
+                                          borderRadius: '6px',
+                                        }}
+                                      >
+                                        <div style={{ marginBottom: '12px' }}>
+                                          <div
+                                            style={{
+                                              fontSize: '12.5px',
+                                              fontWeight: '700',
+                                              color: '#111827',
+                                              marginBottom: '6px',
+                                            }}
+                                          >
+                                            Select Rating (1 to 5 Stars) *
+                                          </div>
+                                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                            {[1, 2, 3, 4, 5].map((starNum) => (
+                                              <button
+                                                key={starNum}
+                                                type="button"
+                                                onClick={() => setReviewRating(starNum)}
+                                                style={{
+                                                  background: 'none',
+                                                  border: 'none',
+                                                  fontSize: '24px',
+                                                  cursor: 'pointer',
+                                                  padding: '0 2px',
+                                                  color:
+                                                    starNum <= reviewRating
+                                                      ? '#F59E0B'
+                                                      : '#D1D5DB',
+                                                }}
+                                                aria-label={`${starNum} star`}
+                                              >
+                                                ★
+                                              </button>
+                                            ))}
+                                            {reviewRating > 0 && (
+                                              <span
+                                                style={{
+                                                  marginLeft: '6px',
+                                                  fontSize: '12.5px',
+                                                  fontWeight: '700',
+                                                  color: '#374151',
+                                                }}
+                                              >
+                                                {reviewRating} / 5
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        <div style={{ marginBottom: '12px' }}>
+                                          <textarea
+                                            className="review-comment-textarea"
+                                            rows={3}
+                                            placeholder={`Share your feedback on ${activeReviewTarget.productName}...`}
+                                            value={reviewComment}
+                                            onChange={(e) => setReviewComment(e.target.value)}
+                                            style={{
+                                              width: '100%',
+                                              padding: '10px 12px',
+                                              border: '1px solid #CBD5E1',
+                                              borderRadius: '4px',
+                                              fontSize: '13.5px',
+                                              backgroundColor: '#FFFFFF',
+                                              color: '#111827',
+                                              boxSizing: 'border-box',
+                                              fontFamily: 'inherit',
+                                              outline: 'none',
+                                            }}
+                                          />
+                                        </div>
+
+                                        <button
+                                          type="submit"
+                                          disabled={reviewSubmitting}
+                                          style={{
+                                            backgroundColor: '#111827',
+                                            color: '#FFFFFF',
+                                            border: 'none',
+                                            borderRadius: '4px',
+                                            padding: '8px 16px',
+                                            fontSize: '12.5px',
+                                            fontWeight: '700',
+                                            cursor: reviewSubmitting
+                                              ? 'not-allowed'
+                                              : 'pointer',
+                                          }}
+                                        >
+                                          {reviewSubmitting ? 'Submitting...' : 'Submit Review'}
+                                        </button>
+                                      </form>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
